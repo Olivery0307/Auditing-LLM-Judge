@@ -7,8 +7,10 @@ from judge_audit.analysis import (
     _standardized_difference,
     add_agreement,
     edit_level,
+    h4_seed_summary,
     mt_bench_reference,
     pair_level,
+    run_label,
 )
 
 
@@ -71,7 +73,23 @@ def test_standardized_difference_removes_stratum_mix():
 
 def test_mt_bench_reference_ignores_ties():
     mt = pd.DataFrame({"comparison_id": ["c", "c", "c", "t"], "winner": ["model_2", "model_1", "tie", "tie"],
-                       "question_id": [1, 1, 1, 2], "turn": [1, 1, 1, 1]})
+                       "question_id": [1, 1, 1, 2], "turn": [1, 1, 1, 1],
+                       "has_empty_response": [False, False, False, True]})
     ref = mt_bench_reference(mt)
     assert ref.loc["c", "share_2"] == 0.5 and ref.loc["c", "n"] == 2
+    assert ref.loc["c", "n_total"] == 3
     assert "t" not in ref.index
+
+
+def test_lora_seed_labels_and_summary_keep_runs_distinct():
+    meta = {"model": "Qwen/Model", "backend": "transformers", "prompt_id": "baseline_v1",
+            "adapter": "results/lora/augmented_seed1/adapter"}
+    label = run_label(meta)
+    assert label == "Model / baseline_v1 / augmented_seed1"
+    rows = pd.DataFrame([{"run": label.replace("seed1", f"seed{seed}"), "source": "mt_bench",
+                          "measure": "agreement_single", "estimate": value}
+                         for seed, value in ((1, 0.6), (2, 0.8), (3, 0.7))])
+    result = h4_seed_summary(rows)
+    assert result.n_seeds.tolist() == [3]
+    assert result["mean"].iloc[0] == pytest.approx(0.7)
+    assert result["sd"].iloc[0] == pytest.approx(0.1)

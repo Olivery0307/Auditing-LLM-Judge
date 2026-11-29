@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-SOURCES = ("h1h3", "audit", "development", "mt_bench")
+SOURCES = ("h1h3", "h2", "audit", "development", "mt_bench")
 
 
 @dataclass(frozen=True)
@@ -67,13 +67,20 @@ def select_pairs(pairs: pd.DataFrame, manifest: pd.DataFrame, ranking: pd.DataFr
                  source: str, k: int | None = None, limit: int | None = None, seed: int = 42) -> pd.DataFrame:
     """Pairs for a HelpSteer2 source, enforcing which partition each source may use."""
     frame = pairs.merge(manifest[["pair_id", "partition"]], on="pair_id", validate="one_to_one")
-    if source == "h1h3":
-        if ranking is None or k is None:
-            raise ValueError("h1h3 needs the ranking and k")
-        chosen = ranking.loc[ranking["rank"] <= k, "pair_id"]
+    if source in ("h1h3", "h2"):
+        if ranking is None or (source == "h1h3" and k is None):
+            raise ValueError(f"{source} needs the ranking and k")
+        chosen = ranking.loc[ranking["rank"] <= k, "pair_id"] if source == "h1h3" else ranking.pair_id
         out = frame[frame.pair_id.isin(chosen)]
         if out.partition.isin(["development", "excluded"]).any():
             raise ValueError("Ranking contains development or excluded pairs")
+        if source == "h2":
+            out = out[out.absolute_mean_margin_raw >= 1].copy()
+            bins = pd.cut(out.absolute_mean_margin_raw, [1, 1.5, 2.5, 3.01], right=False, labels=False)
+            out["_stratum"] = list(zip(bins, out.n_annotators))
+            contested = set(out.loc[out.margin_group == "contested", "_stratum"])
+            unanimous = set(out.loc[out.margin_group != "contested", "_stratum"])
+            out = out[out._stratum.isin(contested & unanimous)].drop(columns="_stratum")
         return out
     if source == "audit":
         out = frame[(frame.partition == "audit") & frame.audit_eligible]

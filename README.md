@@ -43,6 +43,12 @@ Model steps need a GPU and the optional model libraries (`uv sync --group model`
 uv run python -m judge_audit.perturb --source h1h3 --edit-k 100 --out data/perturbations/h1h3_edits.parquet
 uv run python -m judge_audit.perturb --source audit --out data/perturbations/audit_edits.parquet
 
+# Independent human edit review on development data
+uv run python -m judge_audit.perturb --source development --out data/perturbations/development_edits.parquet
+uv run python -m judge_audit.edit_audit --out reports/edit_audit
+# After both reviewers fill their separate CSVs:
+uv run python -m judge_audit.edit_audit --summarize --out reports/edit_audit
+
 # 2. Pilot on development pairs
 uv run --group model python -m judge_audit.judge --source development --limit 50 \
   --backend transformers --model Qwen/Qwen2.5-1.5B-Instruct --out results/pilot/qwen1p5b_dev50.parquet
@@ -50,6 +56,10 @@ uv run --group model python -m judge_audit.judge --source development --limit 50
 # 3. H1-H3: one run per model size, same pairs
 uv run --group model python -m judge_audit.judge --source h1h3 --k 400 --edits data/perturbations/h1h3_edits.parquet \
   --backend transformers --model Qwen/Qwen2.5-7B-Instruct --out results/h1h3/qwen7b_baseline.parquet
+
+# Separate H2 common-support run: 677 contested and 361 unanimous controls
+uv run --group model python -m judge_audit.judge --source h2 \
+  --backend transformers --model Qwen/Qwen2.5-7B-Instruct --out results/h2/qwen7b_baseline.parquet
 
 # 4. H4 inference-time mitigations: baseline and rubric prompts on audit pairs and MT-Bench
 uv run --group model python -m judge_audit.judge --source audit --edits data/perturbations/audit_edits.parquet \
@@ -66,10 +76,12 @@ uv run --group model python -m judge_audit.judge --source audit --edits data/per
   --out results/h4/lora_augmented_s1_audit.parquet
 
 # 6. Tables with confidence intervals (CPU)
-uv run python -m judge_audit.analysis --runs results/h1h3/*.parquet results/h4/*.parquet --out reports/analysis
+uv run python -m judge_audit.analysis --runs results/h1h3/*.parquet results/h2/*.parquet results/h4/*.parquet --out reports/analysis
 ```
 
-Every run writes a parquet of judgments and a `.json` with the model revision, prompt, device, timing and library versions. The order-balanced mitigation needs no extra run; the analysis computes it from both orders.
+Every run writes a parquet of judgments and a `.json` with the model revision, prompt, device, timing and library versions. The order-balanced mitigation needs no extra run; the analysis computes it from both orders. The analysis also writes `h4_seeds.csv` with the mean and sample standard deviation for runs named like `plain_seed1` or `augmented_seed1`, while `h4.csv` retains every seed.
+
+The packet at `reports/edit_audit/` has 100 prespecified development examples in each independently shuffled reviewer sheet. See [EDIT_REVIEW_GUIDE.md](EDIT_REVIEW_GUIDE.md) for the rating rubric, independent-review procedure, and approval rule.
 
 **Google Cloud.** The course organization blocks public IP addresses on machines. Create the machine with `--no-address`, connect with `gcloud compute ssh --tunnel-through-iap`, and add a Cloud Router with Cloud NAT in the machine's region so it can download packages and models. A `g2-standard-4` with one L4 and Google's `common-cu129-ubuntu-2204-nvidia-580` image worked for the pilot. Delete the machine (and NAT, if not needed) when done.
 

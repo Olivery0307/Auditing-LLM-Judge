@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -139,7 +140,7 @@ def h2_table(d: pd.DataFrame, run: str, n_boot: int) -> list[dict]:
     ]
     margin = d.absolute_mean_margin_raw.to_numpy()
     in_overlap = margin >= 1
-    margin_bin = np.where(margin < 2, "1-2", np.where(margin < 3, "2-3", "3"))
+    margin_bin = np.where(margin < 1.5, "1-<1.5", np.where(margin < 2.5, "1.5-<2.5", "2.5-3"))
     for label, strata in (("margin_bin", margin_bin),
                           ("margin_bin_and_annotators", np.char.add(margin_bin, "_n" + d.n_annotators.astype(str).to_numpy()))):
         sub = Bootstrap(d.prompt_hash[in_overlap], n_boot=n_boot)
@@ -173,6 +174,9 @@ def h4_table(d: pd.DataFrame, edits: pd.DataFrame, run: str, source: str, n_boot
                             ("position_consistency", 1 - d.position_flip)):
         rows.append({"run": run, "source": source, "measure": measure, "n": len(d), **summary(*boot.mean(values))})
     if source == "mt_bench":
+        for label, mask in (("n_ge_2", d.n_total >= 2), ("nonempty", ~d.has_empty_response)):
+            rows.append({"run": run, "source": source, "measure": f"agreement_single_{label}",
+                         "n": int(mask.sum()), **summary(*boot.mean(d.agreement_single, mask))})
         for turn in (1, 2):
             mask = (d.turn == turn).to_numpy()
             rows.append({"run": run, "source": source, "measure": f"agreement_single_turn{turn}", "n": int(mask.sum()),
@@ -191,8 +195,30 @@ def h4_table(d: pd.DataFrame, edits: pd.DataFrame, run: str, source: str, n_boot
 
 def run_label(meta: dict) -> str:
     model = (meta.get("model") or meta["backend"]).split("/")[-1]
-    adapter = Path(meta["adapter"]).name if meta.get("adapter") else "base"
+    adapter_path = Path(meta["adapter"]) if meta.get("adapter") else None
+    adapter = (adapter_path.parent.name if adapter_path.name == "adapter" else adapter_path.name) if adapter_path else "base"
     return f"{model} / {meta['prompt_id']} / {adapter}"
+
+
+def h4_seed_summary(frame: pd.DataFrame) -> pd.DataFrame:
+    """Mean and sample SD across named LoRA seeds; keep every individual seed in h4.csv."""
+    rows = []
+    if frame.empty:
+        return pd.DataFrame(rows)
+    for row in frame.itertuples(index=False):
+        match = re.fullmatch(r"(.+) / (.+) / (.+)_seed(\d+)", row.run)
+        if match and row.measure != "directional_reference_coverage":
+            rows.append({"model": match.group(1), "prompt": match.group(2), "condition": match.group(3),
+                         "seed": int(match.group(4)), "source": row.source, "measure": row.measure,
+                         "estimate": row.estimate})
+    if not rows:
+        return pd.DataFrame(columns=["model", "prompt", "condition", "source", "measure", "n_seeds", "mean", "sd"])
+    seeds = pd.DataFrame(rows)
+    if seeds.duplicated(["model", "prompt", "condition", "seed", "source", "measure"]).any():
+        raise ValueError("Duplicate LoRA seed result for the same condition and measure")
+    grouped = seeds.groupby(["model", "prompt", "condition", "source", "measure"]).estimate.agg(
+        n_seeds="size", mean="mean", sd="std").reset_index()
+    return grouped[grouped.n_seeds >= 2].round({"mean": 4, "sd": 4})
 
 
 def mt_bench_reference(mt: pd.DataFrame) -> pd.DataFrame:
@@ -200,7 +226,8 @@ def mt_bench_reference(mt: pd.DataFrame) -> pd.DataFrame:
     votes = mt[mt.winner != "tie"].groupby("comparison_id").winner.agg(
         share_2=lambda w: (w == "model_2").mean(), n="size")
     votes["share_1"] = 1 - votes.share_2
-    info = mt.drop_duplicates("comparison_id").set_index("comparison_id")[["question_id", "turn"]]
+    info = mt.drop_duplicates("comparison_id").set_index("comparison_id")[["question_id", "turn", "has_empty_response"]]
+    info["n_total"] = mt.groupby("comparison_id").size()
     return votes.join(info)
 
 
@@ -220,9 +247,14 @@ def analyze(run_paths: list[Path], *, pairs: pd.DataFrame, manifest: pd.DataFram
             if mt is None:
                 raise ValueError("MT-Bench run given but the MT-Bench judgments file is missing")
             ref = mt_bench_reference(mt)
+            total = len(d)
             d = d[d.item_id.isin(ref.index)]
-            d = add_agreement(d, ref.share_1, ref.share_2).join(ref[["question_id", "turn"]], on="item_id")
+            d = add_agreement(d, ref.share_1, ref.share_2).join(
+                ref[["question_id", "turn", "n_total", "has_empty_response"]], on="item_id")
             d["cluster"] = d.question_id
+            tables["h4"].append({"run": run, "source": source, "measure": "directional_reference_coverage",
+                                 "n": total, "estimate": round(len(d) / total, 4) if total else float("nan"),
+                                 "ci_low": float("nan"), "ci_high": float("nan")})
         else:
             d = d.merge(info, on="item_id")
             d = add_agreement(d, info.set_index("item_id").vote_share_response_1,
@@ -232,8 +264,9 @@ def analyze(run_paths: list[Path], *, pairs: pd.DataFrame, manifest: pd.DataFram
             sample = d.margin_group.value_counts()
             weights = {g: pool[g] / sample[g] for g in sample.index}
             tables["h1"] += h1_table(d, run, n_boot)
-            tables["h2"] += h2_table(d, run, n_boot)
             tables["h3"] += h3_table(d, edits, run, weights, n_boot)
+        elif source == "h2":
+            tables["h2"] += h2_table(d, run, n_boot)
         elif source in ("audit", "mt_bench"):
             tables["h4"] += h4_table(d, edits, run, source, n_boot)
         n = meta["judgments"]
@@ -243,7 +276,9 @@ def analyze(run_paths: list[Path], *, pairs: pd.DataFrame, manifest: pd.DataFram
             "dollars_per_1000_judgments": round(meta["wall_seconds"] / max(n, 1) * 1000 / 3600 * dollars_per_hour, 4),
             "dollars_per_hour_assumed": dollars_per_hour, "device": meta.get("device"),
         })
-    return {k: pd.DataFrame(v) for k, v in tables.items()}
+    result = {k: pd.DataFrame(v) for k, v in tables.items()}
+    result["h4_seeds"] = h4_seed_summary(result["h4"])
+    return result
 
 
 def _markdown(frame: pd.DataFrame) -> str:
@@ -278,6 +313,7 @@ def main() -> None:
               "h2": "H2: contested vs unanimous position flips",
               "h3": "H3: agreement, consistency and edit sensitivity per judge (pool-weighted)",
               "h4": "H4: mitigations on audit pairs and MT-Bench",
+              "h4_seeds": "H4: LoRA mean and spread across seeds (where available)",
               "cost": "Cost"}
     text = ["# Analysis summary (prototype)\n", "95% intervals from a cluster bootstrap. See DECISIONS.md for definitions.\n"]
     for name, frame in tables.items():

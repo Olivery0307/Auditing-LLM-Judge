@@ -1,8 +1,8 @@
 """Train a LoRA judge on A/B answer tokens (prototype; needs a GPU; NOT RUN in this repo yet).
 
 Loss is computed only on the single answer token after the chat prompt, so
-the adapter learns the verdict, not the prompt text. The adapter with the
-best development accuracy is kept. Run once per condition and seed, e.g.
+the adapter learns the verdict, not the prompt text. The checkpoint with the
+best development accuracy is kept within each seed. Run once per condition and seed, e.g.
 
   uv run --group model python -m judge_audit.train_lora \
     --train data/lora/train_augmented.jsonl --dev data/lora/dev.jsonl \

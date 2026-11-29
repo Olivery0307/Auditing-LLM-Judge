@@ -1,5 +1,7 @@
 .venv/
 .uv-cache/
+.uv-python/
+.hf-cache/
 .DS_Store
 __pycache__/
 .pytest_cache/

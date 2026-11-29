@@ -4,7 +4,7 @@ Both conditions use the same train-partition pairs, both answer orders and the
 same labels, so they differ only in augmentation:
   plain       original responses
   augmented   for about half of the examples, one response (winner or loser,
-              chosen by hash) gets a formatting or filler edit; the label stays
+              chosen by hash) gets a formatting edit; the label stays
 Labels: the response favored by both the majority and the mean vote. Pairs
 where these disagree or tie are left out of training (see DECISIONS.md).
 A development set (both orders) is written for choosing settings and checkpoints.
@@ -22,7 +22,7 @@ from .items import Item, helpsteer_items
 from .perturb import EDITS
 from .prompts import render
 
-AUGMENT_EDITS = ("format_bullets", "strip_markdown", "lengthen_filler")
+AUGMENT_EDITS = ("format_bullets", "strip_markdown")
 ORDERS = ((1, 2), (2, 1))
 
 
@@ -40,7 +40,7 @@ def _unit(*parts) -> float:
 
 
 def _augment(item: Item, seed: int, order: tuple[int, int]) -> Item:
-    """Apply one formatting/filler edit to one side for about half of the examples."""
+    """Apply one formatting edit to one side for about half of the examples."""
     key = (seed, item.item_id, order)
     if _unit(*key, "augment") >= 0.5:
         return item

@@ -2,6 +2,7 @@
 
 Sources and the partitions they may touch:
   h1h3         ranks 1..k per margin group of the frozen ranking (+ optional edits)
+  h2           every eligible common-support contested pair and unanimous control; no edits
   development  practice pairs: pilot, prompt and edit choices, LoRA settings (--limit n)
   audit        source validation pairs: H4 on unseen HelpSteer2 pairs
   mt_bench     all MT-Bench comparisons: H4 transfer
@@ -82,7 +83,7 @@ def _version(pkg: str) -> str | None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--source", choices=SOURCES, required=True)
-    p.add_argument("--k", type=int, default=400, help="h1h3: ranks per margin group")
+    p.add_argument("--k", type=int, default=400, help="h1h3: ranks per margin group; h2 uses full overlap")
     p.add_argument("--limit", type=int, help="development/audit: first n pairs")
     p.add_argument("--edits", help="Edits parquet from judge_audit.perturb (HelpSteer2 sources)")
     p.add_argument("--pairs", default="data/processed/helpsteer_pairs.parquet")
@@ -103,15 +104,17 @@ def main() -> None:
     out = Path(a.out)
     if out.exists() or out.with_suffix(".json").exists():
         p.error(f"{out} already exists; choose a new name")
-    if a.adapter and a.source == "h1h3":
-        p.error("A LoRA adapter trained on train-partition pairs cannot be scored on the H1-H3 sample")
+    if a.adapter and a.source in ("h1h3", "h2"):
+        p.error("A LoRA adapter trained on train-partition pairs cannot be scored on the H1-H3/H2 sample")
+    if a.source == "h2" and (a.edits or a.limit):
+        p.error("H2 uses all common-support pairs without edits or a limit")
 
     if a.source == "mt_bench":
         if a.edits:
             p.error("Edits are only prepared for HelpSteer2 pairs")
         items = mt_bench_items(pd.read_parquet(a.mt_bench))
     else:
-        ranking = pd.read_csv(a.ranking, dtype={"margin_group": str}) if a.source == "h1h3" else None
+        ranking = pd.read_csv(a.ranking, dtype={"margin_group": str}) if a.source in ("h1h3", "h2") else None
         pairs = select_pairs(pd.read_parquet(a.pairs), pd.read_csv(a.manifest, keep_default_na=False), ranking,
                              source=a.source, k=a.k, limit=a.limit)
         items = helpsteer_items(pairs, a.source, pd.read_parquet(a.edits) if a.edits else None)

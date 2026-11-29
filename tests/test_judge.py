@@ -68,6 +68,16 @@ def test_select_pairs_enforces_partitions():
         select_pairs(pairs(), manifest(), bad, source="h1h3", k=1)
 
 
+def test_h2_selects_all_common_support_and_no_development():
+    frame = pairs().assign(absolute_mean_margin_raw=[1.2, 1.1, 1.2],
+                           n_annotators=[4, 4, 4], margin_group=["contested", "contested", "1"])
+    partitions = pd.DataFrame({"pair_id": ["p1", "p2", "p3"],
+                               "partition": ["train", "development", "audit"]})
+    ranking = pd.DataFrame({"pair_id": ["p1", "p3"], "margin_group": ["contested", "1"], "rank": [50, 100]})
+    selected = select_pairs(frame, partitions, ranking, source="h2", k=1)
+    assert set(selected.pair_id) == {"p1", "p3"}
+
+
 def test_mt_bench_turn2_keeps_each_sides_context():
     def conv(answer1, answer2):
         return json.dumps([{"role": "user", "content": "q1"}, {"role": "assistant", "content": answer1},

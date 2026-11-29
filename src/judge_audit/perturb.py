@@ -109,8 +109,8 @@ def build_edits(pairs: pd.DataFrame, edit_ids: list[str]) -> pd.DataFrame:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--source", choices=("h1h3", "audit"), default="h1h3",
-                   help="h1h3: ranks 1..edit-k per group; audit: every eligible audit pair (H4)")
+    p.add_argument("--source", choices=("h1h3", "audit", "development"), default="h1h3",
+                   help="h1h3: ranks 1..edit-k per group; audit/development: every eligible pair")
     p.add_argument("--pairs", default="data/processed/helpsteer_pairs.parquet")
     p.add_argument("--ranking", default="data/splits/h1h3_ranking.csv")
     p.add_argument("--manifest", default="data/splits/helpsteer_manifest.csv")
@@ -124,7 +124,7 @@ def main() -> None:
         chosen = set(ranking.loc[ranking["rank"] <= a.edit_k, "pair_id"])
     else:
         manifest = pd.read_csv(a.manifest, keep_default_na=False)
-        chosen = set(manifest.loc[manifest.partition == "audit", "pair_id"]) & set(pairs.loc[pairs.audit_eligible, "pair_id"])
+        chosen = set(manifest.loc[manifest.partition == a.source, "pair_id"]) & set(pairs.loc[pairs.audit_eligible, "pair_id"])
     pairs = pairs[pairs.pair_id.isin(chosen)]
     edits = build_edits(pairs, a.edits)
     out = Path(a.out)
