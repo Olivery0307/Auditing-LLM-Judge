@@ -20,12 +20,12 @@ Data preparation, partitions and file formats are in [DATA.md](DATA.md). How to 
 
 | # | Decision | Prototype default | Why / what to check | Where |
 |---|---|---|---|---|
-| 1 | H1/H3 pairs per group (*k*) | **400** per group = 1,600 pairs | Default pending real GPU pilot. H2 now has a separate full common-support run: 677 contested and 361 unanimous controls | `judge --source h1h3 --k 400`; `judge --source h2` |
+| 1 | H1/H3 pairs per group (*k*) | **400** per group = 1,600 pairs | **Settled (user, 2026-11-29)** after the A100 pilot. H2 now has a separate full common-support run: 677 contested and 361 unanimous controls | `judge --source h1h3 --k 400`; `judge --source h2` |
 | 2 | Pairs that receive edits | Ranks **1–100** per group (400 pairs) for H1–H3; all 412 eligible `audit` pairs for H4 | Edits multiply cost by about 4.8 | `perturb --edit-k`, `--source audit` |
 | 3 | Judgments per model | H1/H3: 9,210; H2: 2,076; `audit` with edits: 7,034; MT-Bench: 3,628 | From fake dry runs; H2 is separate to avoid shrinking common support | — |
-| 4 | Model roster and precision | Qwen2.5-1.5B, 7B, 14B-Instruct, all bf16 | Plan asks for 4 sizes or a second family before claiming a size trend. 14B in bf16 needs the A100 (quota request pending) | `judge --model` |
-| 5 | Inference backend | `transformers` for GPU; `ollama` for local real-model smoke tests | `qwen3.5:4b` scored 100/100 judgments on 50 development pairs in 66.5 s, with 2,450 max input tokens and 19 position flips. Different model/package: this does not settle GPU throughput or H1–H4. `vllm` and the latest transformer last-position change remain untested on GPU | `backends.py` |
-| 6 | Cost assumption | $0.75 per hour (L4, `g2-standard-4`) | Pass the real price with `analysis --dollars-per-hour` | `analysis.py` |
+| 4 | Model roster and precision | Qwen2.5-0.5B, 1.5B, 7B, 14B-Instruct, all bf16 | **Settled (user, 2026-11-29)**: four sizes, as the plan requires before claiming a size trend. 14B in bf16 fits on the A100 40GB (30.9 GB peak at batch 4 in the pilot) | `judge --model`; `scripts/run_all.sh` |
+| 5 | Inference backend | `transformers` for GPU; `ollama` for local real-model smoke tests | **A100 pilot (2026-11-29)**, 50 development pairs, `baseline_v1`, bf16, batch 4: 1.5B, 7B and 14B each scored 100/100 judgments with no skips; A+B first-token probability mass ≥ 0.983; max input 2,370 tokens; 33, 12 and 6.1 judgments/s; position flips 29, 19 and 13 of 50. This validates the last-position change on GPU. Development data: feasibility only, not an H1–H4 result. `vllm` remains untested | `backends.py`; `results/pilot/` |
+| 6 | Cost assumption | $0.75 per hour (L4, `g2-standard-4`) | Runs use an `a2-highgpu-1g` Spot VM (A100 40GB, `us-east1-b`); pass its real price with `analysis --dollars-per-hour` (`PRICE=` in `run_all.sh`) | `analysis.py` |
 
 ## Judging
 

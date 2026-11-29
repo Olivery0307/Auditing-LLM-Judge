@@ -80,6 +80,8 @@ uv run --group model python -m judge_audit.judge --source audit --edits data/per
 uv run python -m judge_audit.analysis --runs results/h1h3/*.parquet results/h2/*.parquet results/h4/*.parquet --out reports/analysis
 ```
 
+**On the GPU VM**, `scripts/run_all.sh` runs the steps above with the approved settings (*k* = 400; Qwen2.5 0.5B, 1.5B, 7B and 14B in bf16) and skips any step whose output is complete, so after a Spot preemption you rerun the same command. Use `status` to list what is done, then `core`, `plain`, `EDITS_APPROVED=1 … augmented` (after the edit audit) and `PRICE=<dollars per hour> … analysis`. `BACKEND=fake` checks the plumbing locally without model libraries.
+
 Every run writes a parquet of judgments and a `.json` with the model revision, prompt, device, timing and library versions. The order-balanced mitigation needs no extra run; the analysis computes it from both orders. The analysis also writes `h4_seeds.csv` with the mean and sample standard deviation for runs named like `plain_seed1` or `augmented_seed1`, while `h4.csv` retains every seed.
 
 For a local real-model smoke test, start the Ollama server and use an installed model:

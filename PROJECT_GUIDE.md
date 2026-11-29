@@ -124,7 +124,7 @@ Pairs that share a normalized prompt stay in one partition. The split manifest a
 
 ### Not completed or not validated
 
-- The latest final-token-only transformer scoring optimization has not been revalidated on a GPU.
+- The final-token-only transformer scoring was validated on an A100 on 2026-11-29 (50-pair development pilot for 1.5B, 7B and 14B; see `DECISIONS.md` item 5). The 0.5B pilot is pending.
 - The vLLM backend has not been tested.
 - A local Ollama 50-pair development check is complete: 100/100 A/B judgments scored, zero skips, 19/50 position flips, 66.5 seconds, max 2,450 input tokens. It uses a packaged `qwen3.5:4b` model, so the planned Qwen2.5 GPU pilot is still pending.
 - The focused 30-case development edit packet is prepared; both reviewers' ratings are pending.
@@ -134,7 +134,7 @@ Pairs that share a normalized prompt stay in one partition. The split manifest a
 
 ### Immediate next step
 
-Run the 50-pair Qwen2.5-1.5B development pilot on the GCP L4. Check A/B token probabilities, order mapping, failure rate, input lengths, throughput, peak memory, and run metadata. After it passes, generate development edits and complete human validation before full experiment runs.
+The A100 pilot passed and *k* = 400 with four model sizes is approved. On the GPU VM, run `bash scripts/run_all.sh core` (0.5B pilot, edits, H1–H3, H2, untuned H4, LoRA data and a LoRA smoke test), then `plain` for the plain LoRA seeds. Train the augmented LoRA only after the two-reviewer edit audit passes.
 
 ## 6. Tracked files
 
