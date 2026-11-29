@@ -126,8 +126,8 @@ Pairs that share a normalized prompt stay in one partition. The split manifest a
 
 - The latest final-token-only transformer scoring optimization has not been revalidated on a GPU.
 - The vLLM backend has not been tested.
-- The 50-pair development pilot has not been recorded in this checkout.
-- The 100-case development edit packet is prepared; both reviewers' ratings are pending.
+- A local Ollama 50-pair development check is complete: 100/100 A/B judgments scored, zero skips, 19/50 position flips, 66.5 seconds, max 2,450 input tokens. It uses a packaged `qwen3.5:4b` model, so the planned Qwen2.5 GPU pilot is still pending.
+- The focused 30-case development edit packet is prepared; both reviewers' ratings are pending.
 - H1–H4 production model runs have not been completed.
 - LoRA training has not been run on a GPU.
 - Model roster, final sample size, H2 matching, multiple-testing policy, and several training choices still need approval.
@@ -179,7 +179,7 @@ Run the 50-pair Qwen2.5-1.5B development pilot on the GCP L4. Check A/B token pr
 | `src/judge_audit/prompts.py` | Defines versioned baseline and rubric prompts, renders conversation transcripts, and hashes prompt definitions. |
 | `src/judge_audit/perturb.py` | Builds one-sided offline edits: neutral whitespace, bullet formatting, Markdown stripping, filler lengthening, and content removal. Stores hashes and review status. |
 | `src/judge_audit/edit_audit.py` | Draws prespecified development-only review examples, writes independent reviewer sheets, and summarizes completed ratings. |
-| `src/judge_audit/backends.py` | Judge implementations: deterministic fake backend, Transformers A/B token scorer, experimental vLLM scorer, and backend factory. |
+| `src/judge_audit/backends.py` | Judge implementations: deterministic fake backend, local Ollama A/B token scorer, Transformers scorer for GPU runs, experimental vLLM scorer, and backend factory. |
 | `src/judge_audit/judge.py` | Experiment runner. Selects items, evaluates both A/B orders, maps verdicts to original response identity, and writes judgment parquet plus reproducibility metadata. |
 | `src/judge_audit/lora_data.py` | Selects labeled train/development pairs and writes standard and formatting-augmented LoRA JSONL examples in both orders. |
 | `src/judge_audit/train_lora.py` | Prototype PEFT/Transformers training CLI. Applies answer-token-only loss, saves an adapter and training metadata, and requires GPU model dependencies. |
@@ -214,7 +214,7 @@ These files are intentionally ignored by Git because they contain downloaded dat
 | `reports/helpsteer_audit.json` | Preprocessing audit and invalid-record counts. |
 | `reports/stratum_counts.csv` | Counts by vote/eligibility/margin strata. |
 | `reports/mt_bench_audit.json` | MT-Bench processing audit. |
-| `reports/edit_audit/reviewer_a.csv`, `reviewer_b.csv` | Identical 100 development-only edit cases in separate orders; blank human ratings await two independent reviewers. |
+| `reports/edit_audit_30/reviewer_a.csv`, `reviewer_b.csv` | Identical 30 development-only edit cases in separate orders; blank human ratings await two independent reviewers. |
 | `data/processed/helpsteer_pairs.parquet` | 9,125 pair-level HelpSteer2 records with text, votes, margins, turns, provenance, and eligibility. |
 | `data/processed/mt_bench_judgments.parquet` | 3,355 canonicalized MT-Bench human judgments. |
 | `data/splits/helpsteer_manifest.csv` | 9,125 frozen partition assignments. Hash matches `12faa865…e79a`. |

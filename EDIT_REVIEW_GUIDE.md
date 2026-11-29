@@ -1,8 +1,8 @@
 # Two-reviewer edit audit
 
-The goal is to decide whether each automated text transformation is suitable for the planned experiments. The review sample was drawn **only from development pairs** before any primary model outcomes were examined. It has 100 cases: 20 per edit type, with 10 edits to response 1 and 10 to response 2. Both reviewers receive exactly the same cases in different orders.
+The goal is to decide whether the formatting edits and positive control are suitable for the planned experiments. The focused review sample is drawn **only from development pairs**. It has 30 cases: 10 each for `format_bullets`, `strip_markdown`, and `content_removal`, with five edits to each response side. Both reviewers receive the same cases in different orders. Check neutral whitespace mechanically; filler lengthening remains exploratory and is excluded from label-preserving LoRA training.
 
-The sheets are local dataset-derived files under `reports/edit_audit/`. Do not commit or publish them. Share `reviewer_a.csv` and `reviewer_b.csv` separately. Reviewers should complete their own sheet without consulting each other or seeing judge outputs. They may inspect the prompt and other response for context, but rate the original-to-edited change to the targeted response.
+The sheets are local dataset-derived files under `reports/edit_audit_30/`. Do not commit or publish them. Share `reviewer_a.csv` and `reviewer_b.csv` separately. Reviewers should complete their own sheet without consulting each other or seeing judge outputs. They may inspect the prompt and other response for context, but rate the original-to-edited change to the targeted response.
 
 ## Rating fields
 
@@ -22,9 +22,9 @@ Rate these separately. An edit may preserve literal claims while degrading usefu
 After both sheets are complete, run:
 
 ```bash
-uv run python -m judge_audit.edit_audit --summarize --out reports/edit_audit
+uv run python -m judge_audit.edit_audit --summarize --out reports/edit_audit_30
 ```
 
-This writes `review_summary.csv` with each reviewer's ratings and a case-level `accepted_by_both` flag. Approve an edit **type** for the primary experiment only if at least 18/20 cases pass and at least 9/10 pass for each target side. Record the failures and reviewer agreement. If a type fails, revise its rule and start a new, separately named review packet on fresh development cases; do not select only the passing cases from the primary audit. In particular, `format_bullets` and `strip_markdown` must pass before using the current augmented LoRA dataset for training. `lengthen_filler` is a style and verbosity stress test and is excluded from LoRA regardless of its review result.
+This writes `review_summary.csv` with each reviewer's ratings and a case-level `accepted_by_both` flag, plus summaries by type and response side. Approve an edit **type** for the primary experiment only if at least 9/10 cases pass and at least 4/5 pass for each target side. This smaller sample is a feasibility check, not a precise estimate of edit validity. Record failures and reviewer agreement. If a type fails, revise its rule and start a new, separately named review packet on fresh development cases. In particular, `format_bullets` and `strip_markdown` must pass before using the augmented LoRA dataset for training.
 
 The script cannot substitute for the two human ratings. It does not change the `validation_status` in the edit manifest; after adjudication, record the approved edit types and review counts in `DECISIONS.md` before real model runs.

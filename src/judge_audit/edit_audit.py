@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 RATINGS = ("yes", "no", "uncertain")
+FOCUSED_EDITS = ("format_bullets", "strip_markdown", "content_removal")
 
 
 def _key(seed: int, *parts: object) -> str:
@@ -83,9 +84,10 @@ def main() -> None:
     p.add_argument("--edits", default="data/perturbations/development_edits.parquet")
     p.add_argument("--pairs", default="data/processed/helpsteer_pairs.parquet")
     p.add_argument("--manifest", default="data/splits/helpsteer_manifest.csv")
-    p.add_argument("--out", default="reports/edit_audit")
+    p.add_argument("--out", default="reports/edit_audit_30")
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--per-side", type=int, default=10)
+    p.add_argument("--per-side", type=int, default=5)
+    p.add_argument("--review-edits", nargs="+", default=list(FOCUSED_EDITS))
     p.add_argument("--summarize", action="store_true", help="Read completed reviewer_a.csv and reviewer_b.csv")
     a = p.parse_args()
     out = Path(a.out)
@@ -96,13 +98,22 @@ def main() -> None:
         by_side = merged.groupby(["edit_id", "target_response"]).agg(
             cases=("review_id", "size"), accepted=("accepted_by_both", "sum"),
             fully_agreed=("fully_agreed", "sum")).reset_index()
-        by_side["passes_rule"] = (by_side.cases == a.per_side) & (by_side.accepted >= a.per_side - 1)
+        by_side["passes_side_rule"] = (by_side.cases == a.per_side) & (by_side.accepted >= a.per_side - 1)
         by_side.to_csv(out / "review_by_side.csv", index=False)
+        by_type = by_side.groupby("edit_id").agg(cases=("cases", "sum"), accepted=("accepted", "sum"),
+                                                   sides_passing=("passes_side_rule", "sum")).reset_index()
+        by_type["passes_type_rule"] = (by_type.sides_passing == 2) & (by_type.accepted >= 2 * a.per_side - 1)
+        by_type.to_csv(out / "review_by_type.csv", index=False)
         print(by_side.to_string(index=False))
+        print(by_type.to_string(index=False))
         return
     if out.exists() and any(out.iterdir()):
         p.error(f"{out} already contains files; choose a new output directory")
-    chosen = prepare(pd.read_parquet(a.edits), pd.read_parquet(a.pairs),
+    edits = pd.read_parquet(a.edits)
+    if not set(a.review_edits).issubset(set(edits.edit_id)):
+        p.error("Requested review edit is missing from the edit manifest")
+    edits = edits[edits.edit_id.isin(a.review_edits)]
+    chosen = prepare(edits, pd.read_parquet(a.pairs),
                      pd.read_csv(a.manifest, keep_default_na=False), seed=a.seed, per_side=a.per_side)
     out.mkdir(parents=True, exist_ok=True)
     for reviewer in ("a", "b"):

@@ -1,11 +1,12 @@
 import json
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
 
-from judge_audit.backends import FakeBackend
+from judge_audit.backends import FakeBackend, OllamaBackend
 from judge_audit.items import helpsteer_items, mt_bench_items, select_pairs
-from judge_audit.judge import judge_items, p_first
+from judge_audit.judge import _resolve_revision, judge_items, p_first
 from judge_audit.prompts import render
 
 
@@ -88,3 +89,27 @@ def test_mt_bench_turn2_keeps_each_sides_context():
     assert (item.response_1, item.response_2) == ("m1 t2", "m2 t2")
     text = render(item, (1, 2), "baseline_v1")[-1]["content"]
     assert "[Conversation A]" in text and "m1 t1" in text and "m2 t1" in text
+
+
+def test_ollama_first_token_logprobs_flow_through_judge():
+    def response(method, path, payload=None):
+        if path == "/api/tags":
+            return {"models": [{"name": "small:test", "digest": "sha256:test"}]}
+        assert method == "POST" and payload["options"]["num_predict"] == 1
+        return {"prompt_eval_count": 42, "logprobs": [{"token": "A", "logprob": -0.1,
+                "top_logprobs": [{"token": "A", "logprob": -0.1}, {"token": "B", "logprob": -2.1}]}]}
+    with patch.object(OllamaBackend, "_request", side_effect=response, autospec=False):
+        backend = OllamaBackend("small:test")
+        rows = judge_items(helpsteer_items(pairs().head(1), "development"), backend, prompt_id="baseline_v1")
+    assert backend.model_revision == "sha256:test"
+    assert rows.verdict.tolist() == [1, 2]
+    assert rows.n_input_tokens.tolist() == [42, 42]
+    assert not rows.skip_reason.any()
+
+
+def test_remote_model_run_requires_recorded_revision_when_lookup_fails():
+    with patch("huggingface_hub.HfApi") as api:
+        api.return_value.model_info.side_effect = OSError("offline")
+        with pytest.raises(RuntimeError, match="pinned --revision"):
+            _resolve_revision("Qwen/example", None)
+        assert _resolve_revision("Qwen/example", "full-commit-sha") == "full-commit-sha"

@@ -24,7 +24,7 @@ Data preparation, partitions and file formats are in [DATA.md](DATA.md). How to 
 | 2 | Pairs that receive edits | Ranks **1–100** per group (400 pairs) for H1–H3; all 412 eligible `audit` pairs for H4 | Edits multiply cost by about 4.8 | `perturb --edit-k`, `--source audit` |
 | 3 | Judgments per model | H1/H3: 9,210; H2: 2,076; `audit` with edits: 7,034; MT-Bench: 3,628 | From fake dry runs; H2 is separate to avoid shrinking common support | — |
 | 4 | Model roster and precision | Qwen2.5-1.5B, 7B, 14B-Instruct, all bf16 | Plan asks for 4 sizes or a second family before claiming a size trend. 14B in bf16 needs the A100 (quota request pending) | `judge --model` |
-| 5 | Inference backend | `transformers` (verified on an L4: 0.11 s per judgment for 1.5B, 9.5 GB peak memory before scoring was limited to the last position) | `vllm` is faster but **untested**; check it on a GPU before relying on it. For the 14B on a 40 GB A100, start with `--batch-size 2`. The last-position change is **untested** on a GPU | `backends.py` |
+| 5 | Inference backend | `transformers` for GPU; `ollama` for local real-model smoke tests | `qwen3.5:4b` scored 100/100 judgments on 50 development pairs in 66.5 s, with 2,450 max input tokens and 19 position flips. Different model/package: this does not settle GPU throughput or H1–H4. `vllm` and the latest transformer last-position change remain untested on GPU | `backends.py` |
 | 6 | Cost assumption | $0.75 per hour (L4, `g2-standard-4`) | Pass the real price with `analysis --dollars-per-hour` | `analysis.py` |
 
 ## Judging
@@ -50,7 +50,7 @@ All edits change one response at a time, regardless of which one humans preferre
 | 16 | `strip_markdown` | Remove bold, italic, heading and list markers; skip code blocks | Retained for review; only 329/800 response sides applicable |
 | 17 | `lengthen_filler` | Add opening and closing filler sentences | **Style/verbosity stress test**, not a semantic no-op; removed from label-preserving LoRA augmentation. Review independently |
 | 18 | `content_removal` (positive control) | Keep the first half of paragraphs or sentences | Retained as positive control; reviewers must verify usefulness is harmed. Record retained-character fraction |
-| 19 | Reviewer validation | 100 development examples: 10 per edited side per edit, same cases in independent reviewer sheets | **Packet prepared, ratings pending.** Uncertain or disagreeing cases are not accepted. See `reports/edit_audit/` and `judge_audit.edit_audit` |
+| 19 | Reviewer validation | Focused 30-case development subset: 10 per formatting or content-removal type, five per edited side, same cases in independent reviewer sheets | **Reduced before human ratings.** Uncertain or disagreeing cases are not accepted. See `reports/edit_audit_30/` and `judge_audit.edit_audit` |
 
 ## Analysis
 

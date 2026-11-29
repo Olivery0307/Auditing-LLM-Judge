@@ -53,6 +53,7 @@ Tools: `transformers` tokenizer/chat templates, `vLLM` for inference, JSONL/Parq
 - Run original order and reversed order. Convert the model's output **back to response_1/response_2** using the position map. Unit-test this mapping before spending GPU time.
 - Log model repo + revision, precision/quantization, seed, decoding settings, prompt/response tokens, truncation, GPU hardware, wall time, failure cases.
 - Pilot 50 **audit-safe development** pairs and measure throughput, max input length, precision feasibility, failure rate, and cost. Count inference calls rather than just pairs.
+- Before renting a GPU, a small local Ollama model may exercise the same development-pair selection, prompt rendering, first-token A/B scoring, order mapping, and output logging. Its model package and precision differ from the GPU checkpoint, so it only validates the harness; the GPU pilot remains required for memory, runtime, and model-size decisions.
 - For size claims, use at least four sizes from a family **or** add a second family; the current three-size proposal supports only a limited within-family observation. Hold precision consistent (e.g., BF16) across the size comparison; a quantized 14B against nonquantized smaller models is confounded. If unavoidable, run a matched precision ablation.
 
 **TODO decisions:** model checkpoints and licenses, BF16/AWQ vs. GPU availability, vLLM constrained decoding vs. normalized A/B log probabilities, whether ties are allowed at inference, and choice of generation seeds. The starter does not fake a production judge implementation.
@@ -63,7 +64,7 @@ Tools: `transformers` tokenizer/chat templates, `vLLM` for inference, JSONL/Parq
 - Each of response_1 and response_2 is edited **separately**, regardless of human-majority winner status. For pairs with a human majority, analyze winner-edited vs. loser-edited as a secondary view.
 - Conditions: original, A/B swap, **exact-repeat no-op** (repeatability), **neutral-edit no-op** (noise floor), rule-based formatting, and limited **content removal** (positive quality-control). Optional lengthening only after validation.
 - Evaluate edited and unedited versions under both positions. Never modify both sides in the primary causal comparison.
-- Two reviewers validate a prespecified number of edits for preservation of substantive quality; content-removal should be verified to actually harm an otherwise useful answer. Log reject reasons and reject uncertain edits.
+- Two reviewers independently validate a focused development subset: 10 examples each of bullet formatting, Markdown removal, and content removal (five on each response side), 30 cases per reviewer. Formatting edits must preserve meaning and usefulness; content removal should actually harm an otherwise useful answer. Log reject reasons and reject uncertain edits. Check neutral whitespace mechanically; treat filler lengthening as exploratory and exclude it from label-preserving LoRA training.
 
 **TODO:** exact neutral-edit operation and allowed formatting transformations: semantically inert changes are not guaranteed to be usefulness-inert. Avoid automatic edits that silently introduce new factual content.
 
@@ -104,7 +105,7 @@ Measure GPU-hours, peak memory, end-to-end throughput/latency, price and assumpt
 | Sample size per group | H1/H3 DEFAULT; H2 SETTLED | H1/H3 *k* = 400 pending GPU pilot. H2 uses all 677 overlapping contested pairs and 361 eligible unanimous controls |
 | Partition use and near-duplicates | APPROVED / DONE | Team agreed 2026-11-25; 31 near-duplicates excluded after manual review |
 | H2 common-support matching | APPROVED SAMPLING | Separate H2 run within margin-bin and annotator-count common support; no effect asserted outside overlap |
-| Exact no-op and formatting transformations | REVIEW PENDING | Omit exact repeat under deterministic scoring; neutral whitespace no-op; 100 development cases await two reviewers |
+| Exact no-op and formatting transformations | REVIEW PENDING | Omit exact repeat under deterministic scoring; neutral whitespace no-op; 30 focused development cases await two reviewers |
 | Model roster / precision across sizes | TODO DECIDE | Scale confounding |
 | Judge output method and token handling | TODO DECIDE | Validate tokenizer |
 | LoRA loss, labels, augmentation and multiple seeds | PARTIAL | Exclude 1–2 vote pairs and filler augmentation; 3 seeds per condition with mean/spread; GPU settings and edit approval pending |

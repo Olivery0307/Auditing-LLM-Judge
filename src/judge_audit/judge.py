@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .backends import make_backend
@@ -69,7 +70,9 @@ def _resolve_revision(model: str, revision: str | None) -> str | None:
     try:
         from huggingface_hub import HfApi
         return HfApi().model_info(model, revision=revision).sha
-    except (OSError, ValueError):  # offline or not a hub model; record what was asked for
+    except (OSError, ValueError) as exc:
+        if revision is None:
+            raise RuntimeError(f"Cannot resolve model revision for {model}; provide a pinned --revision") from exc
         return revision
 
 
@@ -90,10 +93,13 @@ def main() -> None:
     p.add_argument("--manifest", default="data/splits/helpsteer_manifest.csv")
     p.add_argument("--ranking", default="data/splits/h1h3_ranking.csv")
     p.add_argument("--mt-bench", default="data/processed/mt_bench_judgments.parquet")
-    p.add_argument("--backend", choices=("fake", "transformers", "vllm"), required=True)
+    p.add_argument("--backend", choices=("fake", "ollama", "transformers", "vllm"), required=True)
     p.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
     p.add_argument("--revision")
     p.add_argument("--dtype", default="auto")
+    p.add_argument("--device", default="auto", help="Transformers device: auto, cuda, mps, or cpu")
+    p.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    p.add_argument("--timeout", type=int, default=120, help="Seconds per Ollama API request")
     p.add_argument("--adapter", help="LoRA adapter directory (transformers backend)")
     p.add_argument("--prompt", choices=sorted(PROMPTS), default="baseline_v1")
     p.add_argument("--max-input-tokens", type=int, default=8192)
@@ -108,6 +114,8 @@ def main() -> None:
         p.error("A LoRA adapter trained on train-partition pairs cannot be scored on the H1-H3/H2 sample")
     if a.source == "h2" and (a.edits or a.limit):
         p.error("H2 uses all common-support pairs without edits or a limit")
+    if a.batch_size < 1 or a.max_input_tokens < 1:
+        p.error("batch-size and max-input-tokens must be positive")
 
     if a.source == "mt_bench":
         if a.edits:
@@ -119,11 +127,15 @@ def main() -> None:
                              source=a.source, k=a.k, limit=a.limit)
         items = helpsteer_items(pairs, a.source, pd.read_parquet(a.edits) if a.edits else None)
 
-    revision = None if a.backend == "fake" else _resolve_revision(a.model, a.revision)
+    revision = _resolve_revision(a.model, a.revision) if a.backend in ("transformers", "vllm") else None
     options = {} if a.backend == "fake" else {
         "model": a.model, "revision": revision, "dtype": a.dtype, "adapter": a.adapter,
         "max_input_tokens": a.max_input_tokens, "batch_size": a.batch_size,
     }
+    if a.backend == "transformers":
+        options["device"] = a.device
+    if a.backend == "ollama":
+        options.update(base_url=a.ollama_url, timeout=a.timeout)
     backend = make_backend(a.backend, **options)
     started = datetime.now(timezone.utc)
     t0 = time.perf_counter()
@@ -131,13 +143,20 @@ def main() -> None:
     wall = time.perf_counter() - t0
     out.parent.mkdir(parents=True, exist_ok=True)
     result.to_parquet(out, index=False)
+    token_counts = result.loc[result.n_input_tokens > 0, "n_input_tokens"]
     meta = {
         "source": a.source, "k": a.k if a.source == "h1h3" else None, "limit": a.limit, "edits": a.edits,
-        "backend": a.backend, "model": None if a.backend == "fake" else a.model, "model_revision": revision,
+        "backend": a.backend, "model": None if a.backend == "fake" else a.model,
+        "model_revision": getattr(backend, "model_revision", None) or revision,
         "dtype": getattr(backend, "dtype", a.dtype), "device": getattr(backend, "device", None),
         "adapter": a.adapter, "prompt_id": a.prompt, "prompt_sha": prompt_sha(a.prompt),
         "max_input_tokens": a.max_input_tokens, "items": len(items), "judgments": len(result),
         "skipped": int((result.skip_reason != "").sum()), "wall_seconds": round(wall, 2),
+        "skip_reasons": result.loc[result.skip_reason != "", "skip_reason"].value_counts().to_dict(),
+        "input_tokens": {"max": int(token_counts.max()) if len(token_counts) else None,
+                         "p95": round(float(np.percentile(token_counts, 95)), 1) if len(token_counts) else None},
+        "peak_device_memory_bytes": getattr(backend, "peak_device_memory_bytes", None),
+        "scoring_method": "first_token_A_B_logprobs",
         "started_utc": started.isoformat(timespec="seconds"), "host": platform.platform(),
         "versions": {k: _version(k) for k in ("judge-audit", "torch", "transformers", "peft", "vllm")},
     }

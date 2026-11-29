@@ -36,7 +36,7 @@ The full commands with pinned revisions and expected hashes are in [DATA.md](DAT
 
 ## Running the experiments
 
-Model steps need a GPU and the optional model libraries (`uv sync --group model`). Use `--backend fake` for a dry run without a GPU. Run from the repo root:
+The GPU experiment uses the optional model libraries (`uv sync --group model`). Use `--backend fake` for a dry run or `--backend ollama` with an installed local model for a real local inference check. Run from the repo root:
 
 ```bash
 # 1. Edits (CPU): H1-H3 sample ranks 1-100 per group, and all eligible audit pairs for H4
@@ -45,13 +45,14 @@ uv run python -m judge_audit.perturb --source audit --out data/perturbations/aud
 
 # Independent human edit review on development data
 uv run python -m judge_audit.perturb --source development --out data/perturbations/development_edits.parquet
-uv run python -m judge_audit.edit_audit --out reports/edit_audit
+uv run python -m judge_audit.edit_audit --out reports/edit_audit_30
 # After both reviewers fill their separate CSVs:
-uv run python -m judge_audit.edit_audit --summarize --out reports/edit_audit
+uv run python -m judge_audit.edit_audit --summarize --out reports/edit_audit_30
 
 # 2. Pilot on development pairs
 uv run --group model python -m judge_audit.judge --source development --limit 50 \
-  --backend transformers --model Qwen/Qwen2.5-1.5B-Instruct --out results/pilot/qwen1p5b_dev50.parquet
+  --backend transformers --device cuda --dtype bfloat16 --batch-size 4 \
+  --model Qwen/Qwen2.5-1.5B-Instruct --out results/pilot/qwen1p5b_dev50.parquet
 
 # 3. H1-H3: one run per model size, same pairs
 uv run --group model python -m judge_audit.judge --source h1h3 --k 400 --edits data/perturbations/h1h3_edits.parquet \
@@ -81,7 +82,20 @@ uv run python -m judge_audit.analysis --runs results/h1h3/*.parquet results/h2/*
 
 Every run writes a parquet of judgments and a `.json` with the model revision, prompt, device, timing and library versions. The order-balanced mitigation needs no extra run; the analysis computes it from both orders. The analysis also writes `h4_seeds.csv` with the mean and sample standard deviation for runs named like `plain_seed1` or `augmented_seed1`, while `h4.csv` retains every seed.
 
-The packet at `reports/edit_audit/` has 100 prespecified development examples in each independently shuffled reviewer sheet. See [EDIT_REVIEW_GUIDE.md](EDIT_REVIEW_GUIDE.md) for the rating rubric, independent-review procedure, and approval rule.
+For a local real-model smoke test, start the Ollama server and use an installed model:
+
+```bash
+ollama list
+uv run python -m judge_audit.judge --source development --limit 5 \
+  --backend ollama --model qwen3.5:4b --batch-size 1 \
+  --out results/pilot/ollama_dev5.parquet
+```
+
+The Ollama backend requests first-token A/B log probabilities from the local chat API and records the installed model digest. Its template, quantization, and runtime differ from the planned GPU Qwen2.5 checkpoint, so use this run to check the harness and prompt behavior on development data. The GPU pilot metadata now records input-token lengths, skip reasons, and peak CUDA allocation. Do not reuse an output filename: the runner refuses to overwrite it.
+
+On this machine, `qwen3.5:4b` scored all 100 orders of 50 development pairs with no skips in 66.5 seconds; 19 pairs changed winner after the swap. This is a development check of the local model and scoring path. The result is in `results/pilot/ollama_qwen3p5_4b_dev50.parquet` and its adjacent JSON metadata.
+
+The focused packet at `reports/edit_audit_30/` has 30 prespecified development examples in each independently shuffled reviewer sheet. See [EDIT_REVIEW_GUIDE.md](EDIT_REVIEW_GUIDE.md) for the rubric and approval rule.
 
 **Google Cloud.** The course organization blocks public IP addresses on machines. Create the machine with `--no-address`, connect with `gcloud compute ssh --tunnel-through-iap`, and add a Cloud Router with Cloud NAT in the machine's region so it can download packages and models. A `g2-standard-4` with one L4 and Google's `common-cu129-ubuntu-2204-nvidia-580` image worked for the pilot. Delete the machine (and NAT, if not needed) when done.
 
