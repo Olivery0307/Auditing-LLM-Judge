@@ -115,4 +115,4 @@ The focused packet at `reports/edit_audit_30/` has 30 prespecified development e
 
 ## Not verified yet
 
-The vLLM backend and LoRA training have not been run. Edits have not been reviewed by two people. See [DECISIONS.md](DECISIONS.md) for every default that still needs confirming.
+The vLLM backend has not been run, and LoRA training has only had a 20-step smoke test. Edits have not been reviewed by two people. See [DECISIONS.md](DECISIONS.md) for every default that still needs confirming.

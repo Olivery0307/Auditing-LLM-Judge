@@ -8,12 +8,14 @@
 #   EDITS_APPROVED=1 bash scripts/run_all.sh augmented   # only after the two-reviewer edit audit passes
 #   PRICE=<VM dollars per hour> bash scripts/run_all.sh analysis
 #
-# Run inside tmux. A step is skipped when its output is complete, so after a Spot
-# preemption restart the VM and rerun the same command. Any failing step stops the script.
+# Run inside tmux. Finished steps are skipped and LoRA training resumes from its last checkpoint,
+# so after a Spot preemption restart the VM and rerun the same command. Any failing step stops the script.
 # Output goes to the terminal and to logs/run_all.log. BACKEND=fake checks the plumbing on a
 # laptop without loading a model (LoRA training is skipped).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# uv's installer puts it in ~/.local/bin, which non-interactive shells (a detached tmux command) lack.
+export PATH="$HOME/.local/bin:$PATH"
 
 model() {
   case $1 in
@@ -65,13 +67,21 @@ lora_data() {
 }
 
 # train DIR ARGS... : training.json is written at the end, so a directory without it is incomplete.
+# An incomplete directory with a checkpoint resumes from it; one without a checkpoint starts over.
 train() {
   local dir=$1; shift
   if [[ -f $dir/training.json ]]; then log "done  $dir"; return; fi
-  if (( DRY )); then log "TODO  $dir"; return; fi
+  if (( DRY )); then
+    if [[ -f $dir/checkpoint/state.pt ]]; then log "PART  $dir (resumable checkpoint)"; else log "TODO  $dir"; fi
+    return
+  fi
   if [[ $BACKEND == fake ]]; then log "skip  $dir (no training with the fake backend)"; return; fi
-  if [[ -d $dir ]]; then log "removing incomplete $dir"; rm -rf "$dir"; fi
-  log "train_lora -> $dir"
+  if [[ -f $dir/checkpoint/state.pt ]]; then
+    log "train_lora (resuming) -> $dir"
+  else
+    if [[ -d $dir ]]; then log "removing incomplete $dir"; rm -rf "$dir"; fi
+    log "train_lora -> $dir"
+  fi
   uv run --group model python -m judge_audit.train_lora --model "$(model $H4_MODEL)" "$@" --out "$dir"
 }
 
