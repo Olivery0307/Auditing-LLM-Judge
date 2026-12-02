@@ -1,4 +1,4 @@
-"""Train a LoRA judge on A/B answer tokens (prototype; needs a GPU; NOT RUN in this repo yet).
+"""Train a LoRA judge on A/B answer tokens (prototype; needs a GPU).
 
 Loss is computed only on the single answer token after the chat prompt, so
 the adapter learns the verdict, not the prompt text. The checkpoint with the
@@ -10,6 +10,11 @@ best development accuracy is kept within each seed. Run once per condition and s
 
 Then score it with `judge_audit.judge --adapter results/lora/augmented_seed1/adapter`
 on `audit` or `mt_bench` only.
+
+Training saves a checkpoint (LoRA weights, optimizer, scheduler, RNG states, position in
+the shuffled data) every --checkpoint-every optimizer steps. Rerunning the same command
+on an unfinished --out directory resumes from that checkpoint, so a Spot preemption
+loses at most that many steps. The checkpoint is deleted when training finishes.
 """
 from __future__ import annotations
 
@@ -17,6 +22,7 @@ import argparse
 import json
 import math
 import random
+import shutil
 import time
 from pathlib import Path
 
@@ -43,6 +49,8 @@ def main() -> None:
     p.add_argument("--max-tokens", type=int, default=4096, help="Longer examples are skipped and counted")
     p.add_argument("--eval-every", type=int, default=100, help="Optimizer steps between dev evaluations")
     p.add_argument("--dev-limit", type=int, default=400, help="Dev examples per evaluation")
+    p.add_argument("--checkpoint-every", type=int, default=25,
+                   help="Optimizer steps between resumable checkpoints (0 disables them)")
     a = p.parse_args()
 
     import torch
@@ -56,8 +64,12 @@ def main() -> None:
     from .backends import _answer_token_ids
 
     out = Path(a.out)
-    if out.exists():
-        p.error(f"{out} already exists; choose a new directory")
+    ckpt = out / "checkpoint"
+    if (out / "training.json").exists():
+        p.error(f"{out} already holds a finished run; choose a new directory")
+    resume = (ckpt / "state.pt").exists()
+    if out.exists() and not resume:
+        p.error(f"{out} exists without a checkpoint to resume; delete it or choose a new directory")
     random.seed(a.seed)
     torch.manual_seed(a.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -108,14 +120,64 @@ def main() -> None:
     optimizer = torch.optim.AdamW([q for q in model.parameters() if q.requires_grad], lr=a.lr)
     total_steps = math.ceil(len(train) * a.epochs / a.grad_accum)
     scheduler = get_linear_schedule_with_warmup(optimizer, max(1, int(0.03 * total_steps)), total_steps)
+    trainable = {name for name, q in model.named_parameters() if q.requires_grad}
     history, best, step, t0 = [], -1.0, 0, time.time()
-    out.mkdir(parents=True)
+    start_epoch, start_n = 0, 0
+    if resume:
+        # Loaded on the CPU: RNG states must stay there; weights and optimizer state are copied to the GPU.
+        state = torch.load(ckpt / "state.pt", map_location="cpu", weights_only=False)
+        if state["args"] != vars(a):
+            p.error(f"{ckpt} was written with different arguments: {state['args']}")
+        result = model.load_state_dict(state["weights"], strict=False)
+        missing = trainable & set(result.missing_keys)
+        if missing or result.unexpected_keys:
+            raise RuntimeError(f"checkpoint mismatch: missing {sorted(missing)[:3]}, "
+                               f"unexpected {result.unexpected_keys[:3]}")
+        optimizer.load_state_dict(state["optimizer"])
+        scheduler.load_state_dict(state["scheduler"])
+        history, best, step = state["history"], state["best"], state["step"]
+        start_epoch, start_n = state["epoch"], state["n"]
+        t0 = time.time() - state["elapsed"]
+        torch.set_rng_state(state["rng_cpu"])
+        if device == "cuda" and state["rng_cuda"] is not None:
+            torch.cuda.set_rng_state(state["rng_cuda"])
+        print(f"Resuming {out} at optimizer step {step} of {total_steps}", flush=True)
+    else:
+        out.mkdir(parents=True)
+
+    def save_checkpoint(epoch: int, n: int) -> None:
+        # Written to a temporary directory and renamed, so a preemption mid-save keeps the old one.
+        tmp = out / "checkpoint.tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir()
+        torch.save({
+            "args": vars(a), "epoch": epoch, "n": n, "step": step, "best": best, "history": history,
+            "elapsed": time.time() - t0,
+            "weights": {k: v for k, v in model.state_dict().items() if k in trainable},
+            "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
+            "rng_cpu": torch.get_rng_state(),
+            "rng_cuda": torch.cuda.get_rng_state() if device == "cuda" else None,
+        }, tmp / "state.pt")
+        shutil.rmtree(ckpt, ignore_errors=True)
+        tmp.rename(ckpt)
+
+    def save_best_adapter() -> None:
+        tmp = out / "adapter.tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        model.save_pretrained(tmp)
+        shutil.rmtree(out / "adapter", ignore_errors=True)
+        tmp.rename(out / "adapter")
+
     model.train()
     for epoch in range(a.epochs):
         order = list(range(len(train)))
-        random.shuffle(order)
+        random.shuffle(order)  # replayed on resume: the seeded shuffle is the only use of `random`
+        if epoch < start_epoch:
+            continue
         running = 0.0
         for n, idx in enumerate(order, start=1):
+            if epoch == start_epoch and n <= start_n:
+                continue
             ids, target, _ = train[idx]
             inputs = torch.tensor([ids + [target]], device=device)
             labels = torch.full_like(inputs, -100)
@@ -136,13 +198,16 @@ def main() -> None:
                     print(json.dumps(metrics), flush=True)
                     if metrics["dev_accuracy"] > best:
                         best = metrics["dev_accuracy"]
-                        model.save_pretrained(out / "adapter")
+                        save_best_adapter()
                 running = 0.0
+                if a.checkpoint_every and step % a.checkpoint_every == 0 and step < total_steps:
+                    save_checkpoint(epoch, n)
     summary = {"args": vars(a), "train_examples": len(train), "train_skipped_too_long": train_skipped,
                "dev_examples": len(dev), "dev_skipped_too_long": dev_skipped, "optimizer_steps": step,
                "best_dev_accuracy": best, "history": history,
                "train_seconds": round(time.time() - t0, 1), "device": device}
     (out / "training.json").write_text(json.dumps(summary, indent=2) + "\n")
+    shutil.rmtree(ckpt, ignore_errors=True)
     print(f"Saved best adapter (dev accuracy {best:.3f}) to {out / 'adapter'}")
 
 

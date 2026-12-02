@@ -102,12 +102,12 @@ Measure GPU-hours, peak memory, end-to-end throughput/latency, price and assumpt
 | Aggregated vs. raw margin and valid annotation counts | APPROVED | Raw votes only; margin = absolute mean raw vote |
 | Tie/abstention and soft human agreement metric | APPROVED | Forced A/B judge; soft agreement on raw votes; report MT-Bench directional-reference coverage |
 | Minimum annotations and strata | APPROVED | At least 3 annotators; groups: unanimous margin rounded to 1 / 2 / 3, plus contested. Pool counts in DATA.md |
-| Sample size per group | H1/H3 DEFAULT; H2 SETTLED | H1/H3 *k* = 400 pending GPU pilot. H2 uses all 677 overlapping contested pairs and 361 eligible unanimous controls |
+| Sample size per group | SETTLED | H1/H3 *k* = 400 (approved 2026-11-29 after the A100 pilot). H2 uses all 677 overlapping contested pairs and 361 eligible unanimous controls |
 | Partition use and near-duplicates | APPROVED / DONE | Team agreed 2026-11-25; 31 near-duplicates excluded after manual review |
 | H2 common-support matching | APPROVED SAMPLING | Separate H2 run within margin-bin and annotator-count common support; no effect asserted outside overlap |
 | Exact no-op and formatting transformations | REVIEW PENDING | Omit exact repeat under deterministic scoring; neutral whitespace no-op; 30 focused development cases await two reviewers |
-| Model roster / precision across sizes | TODO DECIDE | Scale confounding |
-| Judge output method and token handling | TODO DECIDE | Validate tokenizer |
+| Model roster / precision across sizes | APPROVED | Qwen2.5 0.5B / 1.5B / 7B / 14B-Instruct, all bf16 (2026-11-29); four sizes for the size-trend claim |
+| Judge output method and token handling | DEFAULT, VALIDATED ON GPU | First-token A/B log probabilities; 'A' and 'B' are single tokens and carry ≥ 0.983 of the probability mass in the A100 pilot |
 | LoRA loss, labels, augmentation and multiple seeds | PARTIAL | Exclude 1–2 vote pairs and filler augmentation; 3 seeds per condition with mean/spread; GPU settings and edit approval pending |
 | CI clusters / regression specifications | CLUSTERS APPROVED | Prompt clusters for HelpSteer2, question clusters for MT-Bench; regression specification still open |
 
