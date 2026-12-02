@@ -45,7 +45,7 @@ Caveat: with 0.5B degenerate, the size trend rests on three sizes, which the pla
 | File | Shows |
 |---|---|
 | `exploratory_mt_bench_agreement_by_turn` | **Agreement** by MT-Bench turn. The base judge falls on turn 2 (68 → 57%); LoRA doesn't. This is not the stability-by-turn question; see below |
-| `cost_per_1000_judgments` | Dollars per 1,000 judgments by size and by setup (assumes $2.20 per A100-hour) |
+| `cost_per_1000_judgments` | **Estimated** dollars per 1,000 verdicts by size and by setup: measured seconds per judgment (after model loading) × an assumed $2.20 per A100-hour. Order balancing counts as two judgments per verdict. Not actual spend: excludes model loading, LoRA training and idle VM time |
 
 ## What this run cannot show yet
 

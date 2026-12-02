@@ -658,25 +658,30 @@ def cost(t, folder):
     ax.set_yticks(range(len(sizes)), [f"{s:g}B" for s in sizes])
     ax.set_title("Untuned judges by size (H1–H3 run)")
     ax = axes[1]
-    vals = []
+    bars = []  # (label, dollars per 1,000 verdicts, color, hatch)
     for s in SETUPS:
-        r = rows(c, source="audit", setup=s)
-        vals.append(r.usd.mean())
-    ax.barh(range(len(SETUPS)), vals, color=[SETUP_COLOR[s] for s in SETUPS], height=0.6)
-    for k, v in enumerate(vals):
+        usd = rows(c, source="audit", setup=s).usd.mean()
+        bars.append((SETUP_LABEL[s].replace("\n", " "), usd, SETUP_COLOR[s], None))
+        if s == "base":
+            bars.append(("Order balancing (2 judgments)", 2 * usd, SETUP_COLOR[s], "//"))
+    for k, (_, v, color, hatch) in enumerate(bars):
+        ax.barh(k, v, color="white" if hatch else color, edgecolor=color, hatch=hatch, linewidth=1.5, height=0.6)
         ax.annotate(f"${v:.3f}", (v, k), xytext=(5, 0), textcoords="offset points", va="center", fontsize=11)
-    ax.set_yticks(range(len(SETUPS)), [SETUP_LABEL[s].replace("\n", " ") for s in SETUPS])
+    ax.set_yticks(range(len(bars)), [b[0] for b in bars])
     ax.set_title("1.5B setups (H4, audit pairs)")
     for ax in axes:
         ax.invert_yaxis()
         ax.set_xlim(0, 0.1)
-        ax.set_xlabel("Dollars per 1,000 judgments")
+        ax.set_xlabel("Estimated dollars per 1,000 verdicts")
         ax.grid(axis="y", visible=False)
         ax.grid(axis="x", visible=True)
         ax.tick_params(axis="y", length=0)
-    return finish(fig, folder, "cost_per_1000_judgments", "Judging cost on one A100",
-                  [("Measured wall-clock seconds per judgment × an assumed $2.20 per A100-hour; bf16, batch 4. "
-                   "LoRA bars average the 3 seeds."), "Single measurement per run, so no error bars."])
+    return finish(fig, folder, "cost_per_1000_judgments", "Estimated judging cost on one A100",
+                  [("Estimate, not actual spend: measured seconds per judgment (timed after model loading) × an "
+                    "assumed $2.20 per A100-hour."),
+                   ("A verdict is one judgment, or two for order balancing (both orders). bf16; batch size requested "
+                    "by scripts/run_all.sh: 16 (0.5B, 1.5B), 8 (7B), 4 (14B)."),
+                   "LoRA bars average the 3 seeds. Single measurement per run, so no error bars."])
 
 
 # ---------------------------------------------------------------- main
