@@ -6,8 +6,9 @@
   "date": "2026-11-30",
   "dollars_per_hour_assumed": 2.2,
   "ci": "95% cluster bootstrap, 1,000 draws",
-  "provisional": "augmented LoRA rows: trained before the two-reviewer edit audit",
-  "degenerate": "Qwen2.5-0.5B answers A on every judgment"
+  "provisional": "none: the 2026-12-01 two-reviewer edit audit approved format_bullets and strip_markdown (10/10 each), so augmented LoRA rows are final",
+  "degenerate": "Qwen2.5-0.5B answers A on every judgment",
+  "edit_audit": "content_removal positive control failed the audit (4/10); its flip rates mix harmful and harmless removals"
  },
  "cost": [
   {
