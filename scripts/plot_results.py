@@ -251,13 +251,12 @@ METRIC_COLOR = {"consistency": "#257de0", "agreement": "#f47230"}
 
 
 def draw_delta(ax, x, r: pd.DataFrame, base: pd.DataFrame, color):
-    """Change from the base judge: approximate CI for single runs, one dot per seed for LoRA."""
-    b, b_half = base.estimate.iloc[0], (base.ci_high.iloc[0] - base.ci_low.iloc[0]) / 2
+    """Change from the base judge: one point for a single run, one dot per seed for LoRA. No CI on differences."""
+    b = base.estimate.iloc[0]
     if len(r) == 1:
         d = r.estimate.iloc[0] - b
-        half = np.hypot((r.ci_high.iloc[0] - r.ci_low.iloc[0]) / 2, b_half)
-        ax.errorbar(x, d, yerr=half, fmt="o", color=color, ms=8, elinewidth=2, capsize=4)
-        top = d + half
+        ax.plot(x, d, "o", color=color, ms=8)
+        top = d
     else:
         vals = r.sort_values("condition").estimate.to_numpy() - b
         ax.scatter(x + np.linspace(-0.06, 0.06, len(vals)), vals, s=55, color=color, zorder=3)
@@ -276,8 +275,8 @@ def h4_gains(t, folder):
         base_a = rows(h4, source=source, measure="agreement_single", setup="base")
         for i, (key, _) in enumerate(MITIGATIONS):
             if key in ("balanced", "rubric_balanced"):
-                ax.annotate("n/a: order-\ninvariant\nby design", (i - 0.17, 0), xytext=(0, 6), textcoords="offset points",
-                            ha="center", va="bottom", fontsize=8.5, color=INK2)
+                ax.annotate("n/a: order-\ninvariant\nby design", (i - 0.17, 0), xytext=(0, -6), textcoords="offset points",
+                            ha="center", va="top", fontsize=8.5, color=INK2)
             else:
                 draw_delta(ax, i - 0.17, rows(h4, source=source, measure="position_consistency", setup=key), base_c,
                            METRIC_COLOR["consistency"])
@@ -301,12 +300,11 @@ def h4_gains(t, folder):
                             Line2D([], [], marker="o", linestyle="", ms=8, color=METRIC_COLOR["agreement"],
                                    label="Agreement with humans")], loc="upper left")
     return finish(fig, folder, "h4_consistency_vs_agreement_gain",
-                  "H4: LoRA raises consistency about 3x more than agreement; the rubric prompt helps neither",
+                  "H4: LoRA raises consistency about 3x more than agreement; the rubric prompt lowers both",
                   [("Change vs. the untuned Qwen2.5-1.5B judge in one order. Order balancing averages both orders, so it is "
                    "order-invariant by construction and is judged on agreement only."),
-                   ("Error bars (single runs): approximate 95% CI combining the two runs' bootstrap CIs as if independent; "
-                    "paired-difference CIs are not computed yet (DECISIONS #25)."),
-                   "LoRA: one dot per seed minus the base estimate (seed spread only; base uncertainty not included)."])
+                   ("Points are differences of estimates, without error bars; the 95% CIs of each level are in "
+                    "h4_overview_2x2. LoRA: one dot per seed, bar at the seed mean.")])
 
 
 # ---------------------------------------------------------------- H3: presentation sensitivity vs size
@@ -519,7 +517,7 @@ def h3_prefers_first(t, folder):
         ax.annotate(f"{r.estimate.iloc[0]:.0f}%", (s, r.estimate.iloc[0]), xytext=(11, 0), textcoords="offset points",
                     va="center", fontsize=11, bbox={"fc": "white", "ec": "none", "pad": 1.5})
     ax.axhline(50, color=INK2, linestyle="--", linewidth=1.2, zorder=1)
-    ax.annotate("no position bias (50%)", (0.42, 50), xytext=(0, 4), textcoords="offset points", ha="left",
+    ax.annotate("no net slot preference (50%)", (0.42, 50), xytext=(0, 4), textcoords="offset points", ha="left",
                 fontsize=10, color=INK2)
     size_axis(ax)
     ax.set_ylim(0, 105)
@@ -528,6 +526,8 @@ def h3_prefers_first(t, folder):
     return finish(fig, folder, "h3_prefers_first", "Position bias changes direction with size",
                   [("Share of verdicts for whichever response is shown first, over both orders. "
                    "Above 50% = favours the first slot; below = favours the second."),
+                   ("50% is not the same as no position bias: 7B picks first 49% of the time, yet flips a third of its "
+                    "verdicts when the order is swapped."),
                    "Untuned judges, 1,600 HelpSteer2 pairs. Hollow 0.5B: always answers A. " + CI_NOTE])
 
 
@@ -694,12 +694,13 @@ def main() -> None:
         h4_gains(t, folder),
         h4_overview(t, folder),
         h4_metric(t, folder, "position_consistency", "Position consistency (%)", "h4_position_consistency",
-                  "LoRA nearly doubles position consistency; the rubric prompt does not help"),
+                  "LoRA nearly doubles position consistency; the rubric prompt lowers it"),
         h4_metric(t, folder, "agreement_single", "Agreement with humans (%)", "h4_agreement",
                   "LoRA raises agreement with human annotators", chance=True, ylim=(40, 85)),
         h4_single_vs_balanced(t, folder),
         h4_mt_bench_turns(t, folder),
-        h4_edit_flips(t, folder, SETUPS, "h4_edit_flips_all_setups", "Edit sensitivity of the 1.5B judge under each setup"),
+        h4_edit_flips(t, folder, SETUPS, "h4_edit_flips_all_setups",
+                      "The rubric prompt lowers most edit flips, though it lowers consistency too"),
         h4_edit_flips(t, folder, ["base", "plain", "augmented"], "h4_edit_flips_ablation",
                       "Ablation: augmentation cuts Markdown-stripping flips, but not bullet flips"),
         h3_size(t, folder),

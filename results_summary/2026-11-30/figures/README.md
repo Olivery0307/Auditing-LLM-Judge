@@ -26,7 +26,7 @@ Hypotheses are quoted from the proposal (`IMPLEMENTATION_PLAN.md` summarizes the
 | `h3_size_consistency_agreement` | Consistency 37 → 67 → 76%; agreement 54 → 64 → 65% (1.5B → 7B → 14B) | **First half supported** |
 | `h3_sensitivity_vs_size` | One panel per edit type with size on the x-axis; content removal shown separately as the positive control | **Second half mixed.** Length (filler) flips plateau after 7B (24 → 13 → 13%), as predicted. Formatting flips fall steadily (bullets 15 → 12 → 8%), which contradicts H3. Filler edits are exploratory |
 | `h3_edit_shift_by_size` | Supplementary: signed change in P(edited response wins) | Bigger judges penalise removed content most |
-| `h3_prefers_first` | Supplementary: which slot each size favours | 1.5B favours the second slot (31%), 14B the first (58%) |
+| `h3_prefers_first` | Supplementary: which slot each size favours | 1.5B favours the second slot (31%), 14B the first (58%). 50% means no net slot preference, not no position bias: 7B picks first 49% of the time yet flips a third of its verdicts |
 
 Caveat: with 0.5B degenerate, the size trend rests on three sizes, which the plan calls "a limited within-family observation".
 
@@ -34,11 +34,11 @@ Caveat: with 0.5B degenerate, the size trend rests on three sizes, which the pla
 
 | File | Shows | Verdict |
 |---|---|---|
-| `h4_consistency_vs_agreement_gain` | **Main H4 figure.** Change from the base judge in consistency vs. agreement for each mitigation | **Supported for LoRA**: +32 to +35 pp consistency vs. +10 to +13 pp agreement. The rubric prompt improves neither. Order balancing adds +5 to +8 pp agreement, and its consistency is fixed by construction |
+| `h4_consistency_vs_agreement_gain` | **Main H4 figure.** Change from the base judge in consistency vs. agreement for each mitigation | **Supported for LoRA**: +32 to +35 pp consistency vs. +10 to +13 pp agreement. The rubric prompt lowers both (consistency −3 pp on audit, −11 pp on MT-Bench). Order balancing adds +5 to +8 pp agreement, and its consistency is fixed by construction. Gains are shown without error bars; the CIs are on the absolute levels in `h4_overview_2x2` |
 | `h4_edit_flips_ablation` | Plain vs. augmented LoRA flip rate per edit type on audit pairs | **Mixed**: augmentation cuts Markdown-stripping flips (15 → 9%) but not bullet flips (11 → 13.5%) |
 | `h4_overview_2x2`, `h4_position_consistency`, `h4_agreement` | Absolute levels behind the gains | — |
 | `h4_agreement_single_vs_balanced` | Agreement in one order vs. averaged over both orders | One-order LoRA beats order-balancing the base judge on audit pairs and matches it on MT-Bench |
-| `h4_edit_flips_all_setups` | The ablation chart with the rubric prompt added | — |
+| `h4_edit_flips_all_setups` | The ablation chart with the rubric prompt added | The rubric prompt lowers most edit flips (bullets 15 → 9%, filler 21 → 16%) while lowering consistency: a trade-off, not a fix |
 
 ## Exploratory and cost
 
@@ -51,6 +51,6 @@ Caveat: with 0.5B degenerate, the size trend rests on three sizes, which the pla
 
 1. **H4 transfer to MT-Bench.** MT-Bench was judged only in both orders, without edits, so there are no MT-Bench edit-flip rates. The plan calls augmented vs. plain LoRA on MT-Bench "the decisive H4 test". This needs a new GPU run with edited MT-Bench items.
 2. **Turn-2 vs. turn-1 stability.** The CSVs split agreement by turn but not position consistency. This needs an `analysis.py` change and a rerun of the analysis on the saved judgments; no new GPU judging.
-3. **CIs for H4 differences.** Paired bootstrap intervals for mitigation − base are not computed (DECISIONS #25). The gain figure uses an approximate interval that treats the two runs as independent, plus seed spread for LoRA.
+3. **CIs for H4 differences.** Paired bootstrap intervals for mitigation − base are not computed (DECISIONS #25), so the gain figure shows the differences without error bars, plus seed spread for LoRA. Every judge was scored on the same pairs; combining the two separate CIs would overstate the uncertainty of a difference.
 
 Don't put H3 numbers (train + audit sample, reweighted) on the same axis as H4 numbers (audit pairs only): the samples differ.
