@@ -43,7 +43,7 @@ Tools: hashing, pandas, `scikit-learn` if needed; no GPU.
 
 **Initial split rule:** whitespace-normalized exact prompt groups; source-defined `val`/`validation` is audit only. Inspect semantic near-duplicates and cross-dataset overlaps before experiments.
 
-**Update (2026-11-25, team agreed):** the split is frozen, and near-duplicates were reviewed (31 excluded; none against MT-Bench). The H1–H3 sample is drawn from `train` + `audit`, because those hypotheses test untuned judges that never saw HelpSteer2. LoRA trains on `train`, so H4 tests only on `audit` and MT-Bench, and all tuning uses `development`. This replaces a single untouched audit partition for every hypothesis. Details and partition rules: [DATA.md](DATA.md).
+**Update (2026-11-25, team agreed):** the split is frozen, and near-duplicates were reviewed (31 excluded; none against MT-Bench). The H1–H3 sample is drawn from `train` + `audit`, because those hypotheses test untuned judges that we never fine-tune on HelpSteer2 (whether it was in Qwen2.5's own training data is unknown). LoRA trains on `train`, so H4 tests only on `audit` and MT-Bench, and all tuning uses `development`. This replaces a single untouched audit partition for every hypothesis. Details and partition rules: [DATA.md](DATA.md).
 
 ## 3. Judging harness — 50-pair pilot first
 
@@ -105,10 +105,10 @@ Measure GPU-hours, peak memory, end-to-end throughput/latency, price and assumpt
 | Sample size per group | SETTLED | H1/H3 *k* = 400 (approved 2026-11-29 after the A100 pilot). H2 uses all 677 overlapping contested pairs and 361 eligible unanimous controls |
 | Partition use and near-duplicates | APPROVED / DONE | Team agreed 2026-11-25; 31 near-duplicates excluded after manual review |
 | H2 common-support matching | APPROVED SAMPLING | Separate H2 run within margin-bin and annotator-count common support; no effect asserted outside overlap |
-| Exact no-op and formatting transformations | REVIEW PENDING | Omit exact repeat under deterministic scoring; neutral whitespace no-op; 30 focused development cases await two reviewers |
+| Exact no-op and formatting transformations | REVIEWED (2026-12-01) | Omit exact repeat under deterministic scoring; neutral whitespace no-op; 30 focused development cases: formatting edits 10/10 each, content removal 4/10 (limitation) |
 | Model roster / precision across sizes | APPROVED | Qwen2.5 0.5B / 1.5B / 7B / 14B-Instruct, all bf16 (2026-11-29); four sizes for the size-trend claim |
 | Judge output method and token handling | DEFAULT, VALIDATED ON GPU | First-token A/B log probabilities; 'A' and 'B' are single tokens and carry ≥ 0.983 of the probability mass in the A100 pilot |
-| LoRA loss, labels, augmentation and multiple seeds | PARTIAL | Exclude 1–2 vote pairs and filler augmentation; 3 seeds per condition with mean/spread; GPU settings and edit approval pending |
+| LoRA loss, labels, augmentation and multiple seeds | RUN (2026-11-30) | Exclude 1–2 vote pairs and filler augmentation; 3 seeds per condition with mean/spread; trained before the edit audit, which then approved both edit types (DECISIONS #31) |
 | CI clusters / regression specifications | CLUSTERS APPROVED | Prompt clusters for HelpSteer2, question clusters for MT-Bench; regression specification still open |
 
 ## Safe definition of done for initial scaffold

@@ -115,7 +115,12 @@ Pairs that share a normalized prompt stay in one partition. The split manifest a
 - H1–H3 ranking frozen with seed 42.
 - CPU preprocessing, judging, perturbation, analysis, LoRA-data, and LoRA-training prototypes implemented.
 - Transformer judge backend previously exercised on an L4.
-- Unit test suite passes: 41 tests.
+- A100 pilot (2026-11-29): final-token transformer scoring validated on 50 development pairs for 1.5B, 7B and 14B (`DECISIONS.md` item 5).
+- Local Ollama 50-pair development check: 100/100 A/B judgments scored, zero skips, 19/50 position flips, 66.5 seconds, max 2,450 input tokens (packaged `qwen3.5:4b`).
+- Full A100 run (2026-11-30, code commit `3687e7d`): 0.5B pilot, H1–H3 with four sizes, H2 overlap sample, untuned H4 (baseline and rubric prompts), and plain and augmented LoRA with 3 seeds each. Results: `results_summary/2026-11-30/`.
+- Two-reviewer edit audit (2026-12-01): formatting edits accepted 10/10 each; content removal 4/10, reported as a limitation (`DECISIONS.md` items 18 and 19).
+- Slide figures for the run: `scripts/plot_results.py` → `results_summary/2026-11-30/figures/`.
+- Unit test suite passes: 46 tests.
 - Local data rebuilt successfully on 2026-11-28:
   - 9,125 HelpSteer2 pairs.
   - 3,355 MT-Bench human judgments representing 1,814 comparisons.
@@ -124,17 +129,14 @@ Pairs that share a normalized prompt stay in one partition. The split manifest a
 
 ### Not completed or not validated
 
-- The final-token-only transformer scoring was validated on an A100 on 2026-11-29 (50-pair development pilot for 1.5B, 7B and 14B; see `DECISIONS.md` item 5). The 0.5B pilot is pending.
 - The vLLM backend has not been tested.
-- A local Ollama 50-pair development check is complete: 100/100 A/B judgments scored, zero skips, 19/50 position flips, 66.5 seconds, max 2,450 input tokens. It uses a packaged `qwen3.5:4b` model, so the planned Qwen2.5 GPU pilot is still pending.
-- The focused 30-case development edit packet is prepared; both reviewers' ratings are pending.
-- H1–H4 production model runs have not been completed.
-- LoRA training has only had a 20-step smoke test on the A100; full runs checkpoint every 25 steps so they survive Spot preemptions.
-- Model roster, final sample size, H2 matching, multiple-testing policy, and several training choices still need approval.
+- The per-item judgments and LoRA training logs of the 2026-11-30 run are not in the repo, so its tables can't be regenerated from the repo alone.
+- Not yet measured: MT-Bench edit flips (H4 transfer) and position consistency by MT-Bench turn (`results_summary/2026-11-30/figures/README.md`, "What this run cannot show yet").
+- Multiple-testing policy is still open (`DECISIONS.md` item 27).
 
 ### Immediate next step
 
-The A100 pilot passed and *k* = 400 with four model sizes is approved. On the GPU VM, run `bash scripts/run_all.sh core` (0.5B pilot, edits, H1–H3, H2, untuned H4, LoRA data and a LoRA smoke test), then `plain` for the plain LoRA seeds. Train the augmented LoRA only after the two-reviewer edit audit passes.
+The production run and the edit audit are complete. To reproduce the run on the GPU VM, run `bash scripts/run_all.sh core` (0.5B pilot, edits, H1–H3, H2, untuned H4, LoRA data and a LoRA smoke test), then `plain` and `augmented` for the LoRA seeds. Regenerate the figures locally with `uv run --with matplotlib python scripts/plot_results.py results_summary/2026-11-30`.
 
 ## 6. Tracked files
 

@@ -29,7 +29,7 @@ Every HelpSteer2 pair is in exactly one partition. Pairs sharing a prompt are al
 | `audit` | 448 | The publisher's `val` rows | H4 test on unseen pairs; also part of the H1–H3 sample | LoRA training; tuning anything |
 | `excluded` | 31 | Near-duplicates of a pair in another partition, removed after manual review | Nothing | Anything |
 
-**Why `train` pairs can be in the H1–H3 sample.** "Train" means "LoRA may train on it". H1–H3 test the original Qwen models, which never trained on HelpSteer2, so these pairs are new to them. Only H4 tests LoRA models, so only H4 must stay on `audit` and MT-Bench.
+**Why `train` pairs can be in the H1–H3 sample.** "Train" means "LoRA may train on it". H1–H3 test the original Qwen models, which we never fine-tune on HelpSteer2. Whether HelpSteer2 was in Qwen2.5's own training data is unknown: Qwen doesn't publish it, and HelpSteer2 was released before Qwen2.5. Only H4 tests LoRA models, so only H4 must stay on `audit` and MT-Bench.
 
 **Why development is separate.** Choosing prompts or edits on the same pairs you report would make results look better than they are. Do all trial and error on `development`.
 
@@ -39,7 +39,7 @@ Every HelpSteer2 pair is in exactly one partition. Pairs sharing a prompt are al
 |---|---|
 | Pilot, prompt and edit choices, LoRA settings | `development` only |
 | H1: flips by margin | Sample from `h1h3_ranking.csv`, groups `1`, `2`, `3` |
-| H2: contested vs unanimous | Same sample, all four groups |
+| H2: contested vs unanimous | Separate overlap sample: all 677 contested pairs with margin ≥ 1 and 361 eligible unanimous controls (`judge --source h2`, DECISIONS #23) |
 | H3: model size | Same sample, all four groups; every model judges the same pairs |
 | H4: LoRA training | `train` partition |
 | H4: unseen HelpSteer2 pairs | `audit` partition (412 eligible pairs; report overall, not by group) |

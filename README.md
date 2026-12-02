@@ -111,8 +111,10 @@ The focused packet at `reports/edit_audit_30/` has 30 prespecified development e
 - Prompt-grouped, immutable split manifests with source validation held out and reviewed near-duplicates excluded.
 - Seeded H1–H3 sample ranking.
 - Pure label mapping between A/B order and original response identity.
-- Prototypes: presentation edits, judge harness (transformers backend verified on an L4), H1–H4 analysis with cluster-bootstrap intervals, LoRA data builder and training script.
+- Prototypes: presentation edits, judge harness (transformers backend), H1–H4 analysis with cluster-bootstrap intervals, LoRA data builder and training script.
+- Full A100 run (2026-11-30, code commit `3687e7d`): Qwen2.5 0.5B, 1.5B, 7B and 14B judges on H1–H3 and the H2 overlap sample; untuned 1.5B, rubric prompt, and plain and augmented LoRA (3 seeds each) on audit pairs and MT-Bench. Aggregate tables are in `results_summary/2026-11-30/` and slide figures in its `figures/` folder.
+- Two-reviewer edit audit (2026-12-01): `format_bullets` and `strip_markdown` accepted 10/10; `content_removal` 4/10, reported as a limitation (DECISIONS #18, #19).
 
 ## Not verified yet
 
-The vLLM backend has not been run, and LoRA training has only had a 20-step smoke test. Edits have not been reviewed by two people. See [DECISIONS.md](DECISIONS.md) for every default that still needs confirming.
+The vLLM backend has not been run. The per-item judgments and training logs of the 2026-11-30 run are not in the repo, so its tables can't be regenerated from the repo alone; the figures can (`results_summary/2026-11-30/figures/README.md`). See [DECISIONS.md](DECISIONS.md) for defaults that still need confirming.

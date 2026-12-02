@@ -8,7 +8,7 @@ CPU-first scaffold for a COMS 4995 research project auditing LLM-as-a-Judge beha
 
 Data preparation is done and the split is frozen. Each experiment has a prototype that a teammate will refine: edits (`perturb`), judging (`items`, `prompts`, `backends`, `judge`), analysis (`analysis`) and LoRA (`lora_data`, `train_lora`). When a prototype needs a new default, choose a sensible one and record it in `DECISIONS.md` with its status (Default / Untested); don't leave decisions only in code.
 
-Model work runs on a GCP GPU, never on the user's laptop: keep local commands light (no model loading or large installs). Use `--backend fake` for local dry runs. The vLLM backend and `train_lora` have not been run yet.
+Model work runs on a GCP GPU, never on the user's laptop: keep local commands light (no model loading or large installs). Use `--backend fake` for local dry runs. `train_lora` ran on an A100 on 2026-11-30; the vLLM backend has not been run yet.
 
 ## Commands
 
