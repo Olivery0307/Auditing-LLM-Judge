@@ -136,7 +136,7 @@ Pairs that share a normalized prompt stay in one partition. The split manifest a
 
 ### Immediate next step
 
-The production run and the edit audit are complete. To reproduce the run on the GPU VM, run `bash scripts/run_all.sh core` (0.5B pilot, edits, H1–H3, H2, untuned H4, LoRA data and a LoRA smoke test), then `plain` and `augmented` for the LoRA seeds. Regenerate the figures locally with `uv run --with matplotlib python scripts/plot_results.py results_summary/2026-11-30`.
+Before a new GPU run, recover the completed development review packet: this checkout has reviewer B's ratings, but reviewer A's local sheet is blank. The run gate needs both sheets. Use a fresh `RUN_ROOT` and follow the staged commands in `README.md`; `core` checks the review evidence before edited inference, then prepares matched LoRA input. Run `plain`, `augmented`, the MT-Bench edit review and edit stage, `replay`, and `analysis`. Recovering the 2026-11-30 per-item judgments would allow corrected H2 and MT-Bench analysis without rerunning those inferences.
 
 ## 6. Tracked files
 
@@ -186,6 +186,10 @@ The production run and the edit audit are complete. To reproduce the run on the 
 | `src/judge_audit/lora_data.py` | Selects labeled train/development pairs and writes standard and formatting-augmented LoRA JSONL examples in both orders. |
 | `src/judge_audit/train_lora.py` | Prototype PEFT/Transformers training CLI. Applies answer-token-only loss, saves an adapter and training metadata, checkpoints every 25 steps and resumes when rerun, and requires GPU model dependencies. |
 | `src/judge_audit/analysis.py` | Converts judgments to pair/edit outcomes and produces H1–H4 tables with prompt/question-clustered bootstrap confidence intervals and human agreement measures. |
+| `src/judge_audit/provenance.py`, `pin_models.py`, `verify_run.py` | Hash inputs and outputs, pin model revisions, record code/hardware details, and check completed training before reuse. |
+| `src/judge_audit/lora_preflight.py` | Tokenizes both LoRA conditions with the pinned tokenizer and writes a matched retained training set and report. |
+| `src/judge_audit/review_gate.py` | Checks two completed review sheets against their source edits and records text-free approval evidence. |
+| `src/judge_audit/paired_analysis.py` | Computes paired H3/H4 contrasts with prompt/question bootstrap intervals and seed-level spread. |
 
 ### Tests
 
@@ -201,6 +205,7 @@ The production run and the edit audit are complete. To reproduce the run on the 
 | `tests/test_judge.py` | A/B probabilities, both-order judging, original-response mapping, and fake-backend output. |
 | `tests/test_lora_data.py` | Training-label rules, partition selection, deterministic augmentation, and example construction. |
 | `tests/test_analysis.py` | Pair/edit outcomes and H1–H4 summary behavior. |
+| `tests/test_gpu_preflight.py`, `test_paired_analysis.py` | Run-contract integrity, edit and review checks, matched LoRA retention, and paired contrast behavior. |
 
 ## 7. Local generated files
 
@@ -216,17 +221,17 @@ These files are intentionally ignored by Git because they contain downloaded dat
 | `reports/helpsteer_audit.json` | Preprocessing audit and invalid-record counts. |
 | `reports/stratum_counts.csv` | Counts by vote/eligibility/margin strata. |
 | `reports/mt_bench_audit.json` | MT-Bench processing audit. |
-| `reports/edit_audit_30/reviewer_a.csv`, `reviewer_b.csv` | Identical 30 development-only edit cases in separate orders; blank human ratings await two independent reviewers. |
+| `reports/edit_audit_30/reviewer_a.csv`, `reviewer_b.csv` | Identical 30 development-only edit cases in separate orders; the local A sheet is blank, B is filled. Recover the completed review evidence before a real rerun. |
 | `data/processed/helpsteer_pairs.parquet` | 9,125 pair-level HelpSteer2 records with text, votes, margins, turns, provenance, and eligibility. |
 | `data/processed/mt_bench_judgments.parquet` | 3,355 canonicalized MT-Bench human judgments. |
 | `data/splits/helpsteer_manifest.csv` | 9,125 frozen partition assignments. Hash matches `12faa865…e79a`. |
 | `data/splits/helpsteer_manifest.json` | Local metadata emitted with the split. |
 | `data/splits/h1h3_ranking.csv` | 7,559 ranked eligible pairs. Hash matches `bed1e8fc…46f6`. |
 | `data/splits/h1h3_ranking.json` | Local metadata emitted with the ranking. |
-| `data/perturbations/` | Future immutable edit manifests. Not generated yet. |
-| `data/lora/` | Future standard/augmented LoRA JSONL data. Not generated yet. |
-| `results/` | Future judgment parquets, adapters, timing, and run metadata. Not generated yet. |
-| `reports/analysis/` | Future H1–H4 summary tables and Markdown reports. Not generated yet. |
+| `data/perturbations/` | Local edit manifests; new run edits are stored under `RUN_ROOT/edits/`. |
+| `data/lora/` | Generated plain/augmented LoRA JSONL; `lora_data --check` verifies them against frozen inputs. |
+| `RUN_ROOT/` | New run's judgments, adapters, approvals, revision pins, timing, preflight report, analysis, and logs. |
+| `results_summary/2026-11-30/` | Published aggregate tables and figures from the prior GPU run; raw judgments are absent locally. |
 
 ## 8. Local commands
 

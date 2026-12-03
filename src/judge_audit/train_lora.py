@@ -26,6 +26,8 @@ import shutil
 import time
 from pathlib import Path
 
+from .provenance import code_state, file_hashes, gpu_info, resolve_revision, tree_hash
+
 
 def load_jsonl(path: str) -> list[dict]:
     with open(path) as f:
@@ -38,6 +40,8 @@ def main() -> None:
     p.add_argument("--dev", required=True)
     p.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
     p.add_argument("--revision")
+    p.add_argument("--preflight", help="Matched LoRA preflight directory; required for full GPU training")
+    p.add_argument("--approval", help="Two-reviewer approval record for augmented training")
     p.add_argument("--out", required=True)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--epochs", type=int, default=1)
@@ -52,6 +56,29 @@ def main() -> None:
     p.add_argument("--checkpoint-every", type=int, default=25,
                    help="Optimizer steps between resumable checkpoints (0 disables them)")
     a = p.parse_args()
+
+    resolved_revision = resolve_revision(a.model, a.revision)
+    a.revision = resolved_revision
+    if a.preflight:
+        report = json.loads((Path(a.preflight) / "preflight.json").read_text())
+        if (report["model"] != a.model or report["model_revision"] != resolved_revision or
+                report["max_tokens"] != a.max_tokens or
+                report["code_source_sha256"] != code_state()["source_sha256"]):
+            p.error("Preflight model, revision or token limit differs from training")
+        expected = report["outputs"]
+        for path in (a.train, a.dev):
+            if expected.get(str(Path(path).resolve())) != file_hashes([path])[str(Path(path).resolve())]:
+                p.error(f"{path} does not match the preflight output")
+    elif "lora_smoke" not in a.out:
+        p.error("Full training requires --preflight with matched, token-checked examples")
+    if "train_augmented" in a.train and not a.approval:
+        p.error("Augmented training requires --approval from judge_audit.review_gate")
+    if a.approval:
+        approved = json.loads(Path(a.approval).read_text())
+        if not {"format_bullets", "strip_markdown"}.issubset(approved.get("approved_types", [])):
+            p.error("Approval record does not cover both formatting edits")
+    input_hashes = file_hashes([a.train, a.dev, a.approval,
+                               Path(a.preflight) / "preflight.json" if a.preflight else None])
 
     import torch
     from peft import LoraConfig, get_peft_model
@@ -100,6 +127,8 @@ def main() -> None:
 
     train, train_skipped = prepare(load_jsonl(a.train))
     dev, dev_skipped = prepare(load_jsonl(a.dev)[: a.dev_limit])
+    if a.preflight and (train_skipped or dev_skipped):
+        raise ValueError("Matched preflight files exceeded the training token limit")
 
     @torch.no_grad()
     def evaluate():
@@ -128,6 +157,8 @@ def main() -> None:
         state = torch.load(ckpt / "state.pt", map_location="cpu", weights_only=False)
         if state["args"] != vars(a):
             p.error(f"{ckpt} was written with different arguments: {state['args']}")
+        if state.get("input_hashes") != input_hashes or state.get("code_state", {}).get("source_sha256") != code_state()["source_sha256"]:
+            p.error("Checkpoint inputs or code changed; choose a fresh output directory")
         result = model.load_state_dict(state["weights"], strict=False)
         missing = trainable & set(result.missing_keys)
         if missing or result.unexpected_keys:
@@ -152,6 +183,7 @@ def main() -> None:
         tmp.mkdir()
         torch.save({
             "args": vars(a), "epoch": epoch, "n": n, "step": step, "best": best, "history": history,
+            "input_hashes": input_hashes, "code_state": code_state(),
             "elapsed": time.time() - t0,
             "weights": {k: v for k, v in model.state_dict().items() if k in trainable},
             "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
@@ -205,7 +237,10 @@ def main() -> None:
     summary = {"args": vars(a), "train_examples": len(train), "train_skipped_too_long": train_skipped,
                "dev_examples": len(dev), "dev_skipped_too_long": dev_skipped, "optimizer_steps": step,
                "best_dev_accuracy": best, "history": history,
-               "train_seconds": round(time.time() - t0, 1), "device": device}
+               "train_seconds": round(time.time() - t0, 1), "device": device,
+               "input_hashes": input_hashes, "code_state": code_state(),
+               "hardware": gpu_info(), "preflight": a.preflight,
+               "adapter_sha256": tree_hash(out / "adapter")}
     (out / "training.json").write_text(json.dumps(summary, indent=2) + "\n")
     shutil.rmtree(ckpt, ignore_errors=True)
     print(f"Saved best adapter (dev accuracy {best:.3f}) to {out / 'adapter'}")

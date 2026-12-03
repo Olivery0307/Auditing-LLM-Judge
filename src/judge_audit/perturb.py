@@ -113,6 +113,28 @@ def build_edits(pairs: pd.DataFrame, edit_ids: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def validate_edits(edits: pd.DataFrame, pairs: pd.DataFrame) -> None:
+    """Reject stale, malformed, or silently changed edit manifests before judging."""
+    required = {"pair_id", "edit_id", "target_response", "applicable", "original_sha256",
+                "edited_sha256", "edited_text", "validation_status"}
+    if not required.issubset(edits.columns):
+        raise ValueError(f"Edit manifest lacks {sorted(required - set(edits.columns))}")
+    if edits.duplicated(["pair_id", "edit_id", "target_response"]).any():
+        raise ValueError("Duplicate edit manifest rows")
+    base = pairs.set_index("pair_id")
+    unknown = set(edits.pair_id) - set(base.index)
+    if unknown:
+        raise ValueError(f"Edits name {len(unknown)} unknown pairs")
+    if not set(edits.edit_id).issubset(EDITS) or not edits.target_response.isin((1, 2)).all():
+        raise ValueError("Unknown edit or invalid target response")
+    for row in edits.itertuples(index=False):
+        original = base.loc[row.pair_id, f"response_{row.target_response}"]
+        expected = EDITS[row.edit_id](original)
+        if (row.original_sha256 != sha(original) or row.edited_sha256 != sha(row.edited_text)
+                or row.edited_text != expected or bool(row.applicable) != (expected != original)):
+            raise ValueError(f"Stale or altered edit: {row.pair_id}, {row.edit_id}, side {row.target_response}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--source", choices=("h1h3", "audit", "development", "mt_bench"), default="h1h3",
@@ -125,6 +147,7 @@ def main() -> None:
     p.add_argument("--edit-k", type=int, default=100)
     p.add_argument("--edits", nargs="+", default=list(EDITS))
     p.add_argument("--out", required=True)
+    p.add_argument("--check", action="store_true", help="Verify an existing edit file against current inputs")
     a = p.parse_args()
     if a.source == "mt_bench":
         pairs = mt_bench_pairs(pd.read_parquet(a.mt_bench))
@@ -141,6 +164,13 @@ def main() -> None:
     pairs = pairs[pairs.pair_id.isin(chosen)]
     edits = build_edits(pairs, a.edits)
     out = Path(a.out)
+    if a.check:
+        if not pd.read_parquet(out).equals(edits):
+            raise ValueError(f"{out} differs from the current edit rules or inputs")
+        print(f"Verified existing edits: {out}")
+        return
+    if out.exists():
+        p.error(f"{out} exists; use --check or a new output path")
     out.parent.mkdir(parents=True, exist_ok=True)
     edits.to_parquet(out, index=False)
     summary = edits.groupby("edit_id").applicable.agg(["sum", "size"])

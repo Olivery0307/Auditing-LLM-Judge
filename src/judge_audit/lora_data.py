@@ -102,6 +102,7 @@ def main() -> None:
     p.add_argument("--dev-pairs", type=int, default=200)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--out", default="data/lora")
+    p.add_argument("--check", action="store_true", help="Verify existing files against frozen source data")
     a = p.parse_args()
     pairs, manifest = pd.read_parquet(a.pairs), pd.read_csv(a.manifest, keep_default_na=False)
     train, train_stats = select_training_pairs(pairs, manifest, partition="train", seed=a.seed, max_pairs=a.max_pairs)
@@ -109,9 +110,18 @@ def main() -> None:
     out = Path(a.out)
     plain = build_examples(train, augment=False, seed=a.seed)
     augmented = build_examples(train, augment=True, seed=a.seed)
+    dev_examples = build_examples(dev, augment=False, seed=a.seed)
+    if a.check:
+        for name, expected in (("train_plain", plain), ("train_augmented", augmented), ("dev", dev_examples)):
+            path = out / f"{name}.jsonl"
+            actual = [json.loads(line) for line in path.read_text().splitlines()]
+            if actual != expected:
+                raise ValueError(f"{path} differs from current frozen data and builder")
+        print(f"Verified existing LoRA data in {out}")
+        return
     _write_jsonl(out / "train_plain.jsonl", plain)
     _write_jsonl(out / "train_augmented.jsonl", augmented)
-    _write_jsonl(out / "dev.jsonl", build_examples(dev, augment=False, seed=a.seed))
+    _write_jsonl(out / "dev.jsonl", dev_examples)
     meta = {
         "seed": a.seed, "train": train_stats, "dev": dev_stats, "examples_per_condition": len(plain),
         "augmented_examples_edited": sum(e["edit_id"] != "none" for e in augmented),

@@ -67,6 +67,15 @@ def main() -> None:
             if meta_a.get(field) != meta_b.get(field):
                 raise ValueError(f"{replay_path}: {field} differs from the original ({meta_a.get(field)!r} vs "
                                  f"{meta_b.get(field)!r}); a replay may change only the batch arrangement")
+        contract_a, contract_b = meta_a.get("contract", {}), meta_b.get("contract", {})
+        if contract_a or contract_b:
+            if contract_a.get("source_sha256") != contract_b.get("source_sha256"):
+                raise ValueError("Replay source code differs from the original run")
+            shared = set(contract_a.get("inputs", {})) & set(contract_b.get("inputs", {}))
+            if not shared:
+                raise ValueError("Replay and original have no shared recorded input files")
+            if any(contract_a["inputs"][path] != contract_b["inputs"][path] for path in shared):
+                raise ValueError("Replay input data differs from the original run")
         original, replay = pd.read_parquet(original_path), pd.read_parquet(replay_path)
         run = run_label(meta_a)
         check_judgments(original, run)

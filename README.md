@@ -80,7 +80,26 @@ uv run --group model python -m judge_audit.judge --source audit --edits data/per
 uv run python -m judge_audit.analysis --runs results/h1h3/*.parquet results/h2/*.parquet results/h4/*.parquet --out reports/analysis
 ```
 
-**On the GPU VM**, `scripts/run_all.sh` runs the steps above with the approved settings (*k* = 400; Qwen2.5 0.5B, 1.5B, 7B and 14B in bf16) and skips any step whose output is complete, so after a Spot preemption you rerun the same command. Use `status` to list what is done, then `core`, `plain`, `EDITS_APPROVED=1 … augmented` (after the edit audit) and `PRICE=<dollars per hour> … analysis`. Two later stages: `mt_edits` builds MT-Bench edits for the H4 transfer test and, with `MT_EDITS_APPROVED=1` after the reviewers' check, judges them with every 1.5B setup; `replay` reruns the unedited H1–H3 inputs at another batch size to measure run-to-run noise. `analysis` then also writes `replay.csv`. To record the run itself (input and output hashes, batch sizes, peak memory, latency, LoRA training records and plain-vs-augmented data checks, all text-free), run `uv run python -m judge_audit.manifest --out results_summary/<date>/manifest` where `results/` and `data/` are, adding `--tokenizer Qwen/Qwen2.5-1.5B-Instruct` under `uv run --group model` for token counts. `BACKEND=fake` checks the plumbing locally without model libraries.
+**On the GPU VM**, use a fresh `RUN_ROOT` for each real experiment; `scripts/run_all.sh` stores judgments, adapters, approvals, model pins, analysis and logs under that directory. It checks code, inputs, model revision, settings and output hashes before skipping a completed judgment; a mismatch stops rather than overwriting data. The four Qwen2.5 revisions are resolved once into `RUN_ROOT/revisions.json`, then reused for training and inference. Keep the exact prepared files whose hashes are listed in `DATA.md` on the VM.
+
+```bash
+uv sync --locked --group model
+export RUN_ROOT=results/gpu_2026_12_02
+bash scripts/run_all.sh status
+bash scripts/run_all.sh core
+bash scripts/run_all.sh plain
+bash scripts/run_all.sh augmented
+bash scripts/run_all.sh mt_edits
+# After the MT-Bench reviewer sheets are complete:
+MT_EDITS_APPROVED=1 bash scripts/run_all.sh mt_edits
+bash scripts/run_all.sh replay
+PRICE=2.20 bash scripts/run_all.sh analysis
+uv run python -m judge_audit.manifest --results "$RUN_ROOT" --out "$RUN_ROOT/manifest"
+```
+
+`core` requires completed development review sheets in `reports/edit_audit_30/` before any real GPU work. The local reviewer-A sheet is currently blank: recover the completed sheet or have reviewer A complete it independently. If the original packet cannot be recovered, create a fresh packet from the generated development edits with `uv run python -m judge_audit.edit_audit --edits "$RUN_ROOT/edits/development_edits.parquet" --review-edits strip_markdown format_bullets --out reports/edit_audit_30_rerun`, obtain two genuine reviews, and set `REVIEW_DEV_DIR=reports/edit_audit_30_rerun`. `augmented` checks the same evidence again. `mt_edits` first prepares the MT-Bench edit file; generate its sheets with `uv run python -m judge_audit.edit_audit --source mt_bench --edits "$RUN_ROOT/edits/mt_bench_edits.parquet" --review-edits strip_markdown format_bullets --out reports/edit_audit_mt`, complete both sheets, then rerun the stage with `MT_EDITS_APPROVED=1`. Use `REVIEW_MT_DIR` if that packet is elsewhere. The review gate records text-free evidence under `RUN_ROOT/approvals/`; it cannot infer human ratings. Run logs are in `RUN_ROOT/logs/run_all.log`.
+
+`core` also tokenizes both LoRA conditions using the pinned tokenizer and writes matched retained train/dev examples to `RUN_ROOT/lora_preflight/`. Training refuses unverified full-run input and records actual kept examples, token totals, hashes and hardware. The `analysis` stage writes `paired.csv` for matched H3 control contrasts and H4 mitigation/augmentation differences, `paired_seeds.csv` for their three-seed mean/spread, and `replay.csv` when replay outputs are present. The per-seed paired CIs measure evaluation-pair uncertainty conditional on each adapter; the three-seed spread measures training variability separately. `BACKEND=fake RUN_ROOT=results/fake_smoke bash scripts/run_all.sh core` checks the plumbing locally without loading models; fake and real outputs cannot share a run root.
 
 Every run writes a parquet of judgments and a `.json` with the model revision, prompt, device, timing and library versions. The order-balanced mitigation needs no extra run; the analysis computes it from both orders. The analysis also writes `h4_seeds.csv` with the mean and sample standard deviation for runs named like `plain_seed1` or `augmented_seed1`, while `h4.csv` retains every seed.
 
