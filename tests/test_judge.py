@@ -5,8 +5,14 @@ import pandas as pd
 import pytest
 
 from judge_audit.backends import FakeBackend, OllamaBackend
-from judge_audit.items import helpsteer_items, mt_bench_items, select_pairs
+from judge_audit.items import (
+    helpsteer_items,
+    mt_bench_items,
+    mt_bench_pairs,
+    select_pairs,
+)
 from judge_audit.judge import _resolve_revision, judge_items, p_first
+from judge_audit.perturb import build_edits
 from judge_audit.prompts import render
 
 
@@ -89,6 +95,24 @@ def test_mt_bench_turn2_keeps_each_sides_context():
     assert (item.response_1, item.response_2) == ("m1 t2", "m2 t2")
     text = render(item, (1, 2), "baseline_v1")[-1]["content"]
     assert "[Conversation A]" in text and "m1 t1" in text and "m2 t1" in text
+
+
+def test_mt_bench_edits_replace_only_the_final_reply():
+    def conv(answer1, answer2):
+        return json.dumps([{"role": "user", "content": "q1"}, {"role": "assistant", "content": answer1},
+                           {"role": "user", "content": "q2"}, {"role": "assistant", "content": answer2}])
+    frame = pd.DataFrame([{"comparison_id": "c", "conversation_1": conv("**m1 t1**", "**m1 t2**"),
+                           "conversation_2": conv("m2 t1", "m2 t2")}])
+    base = mt_bench_pairs(frame)
+    assert base.iloc[0].to_dict() == {"pair_id": "c", "prompt": "q2", "response_1": "**m1 t2**", "response_2": "m2 t2"}
+    edits = build_edits(base, ["strip_markdown"])
+    items = mt_bench_items(frame, edits)
+    edited = [i for i in items if i.edit_id == "strip_markdown"]
+    assert len(items) == 2 and len(edited) == 1   # response 2 has no Markdown: not applicable
+    assert (edited[0].response_1, edited[0].response_2) == ("m1 t2", "m2 t2")
+    assert edited[0].context_1 == items[0].context_1   # the turn-1 answer "**m1 t1**" is untouched
+    with pytest.raises(ValueError, match="unknown comparisons"):
+        mt_bench_items(frame, edits.assign(pair_id="other"))
 
 
 def test_ollama_first_token_logprobs_flow_through_judge():

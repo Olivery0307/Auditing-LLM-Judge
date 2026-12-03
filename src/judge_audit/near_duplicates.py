@@ -10,6 +10,10 @@ Comparisons and the side proposed for removal if a reviewer confirms a copy:
   train_or_dev_vs_val    drop the train/development pair (val stays intact)
   mt_bench_vs_train_dev  drop the HelpSteer2 pair (MT-Bench stays intact)
   mt_bench_vs_val        report only; both are evaluation data
+
+`--responses` runs a separate check after the split is frozen: every MT-Bench
+model answer against every HelpSteer2 response and assistant context turn.
+Its CSV holds IDs and scores only, no text, so it can be shared.
 """
 from __future__ import annotations
 
@@ -121,15 +125,63 @@ def find_near_duplicates(pairs: pd.DataFrame, mt_bench: pd.DataFrame, *, seed: i
     return pd.DataFrame(rows, columns=columns).sort_values(["kind", "jaccard"], ascending=[True, False]).reset_index(drop=True)
 
 
+def mt_bench_answers(mt_bench: pd.DataFrame) -> dict[str, str]:
+    """Each distinct MT-Bench model answer, keyed q<question>_<model>_turn<t>."""
+    answers: dict[str, str] = {}
+    for row in mt_bench.itertuples(index=False):
+        for side, model in ((1, row.model_1), (2, row.model_2)):
+            replies = [m["content"] for m in json.loads(getattr(row, f"conversation_{side}")) if m["role"] == "assistant"]
+            for t, text in enumerate(replies, start=1):
+                answers.setdefault(f"q{row.question_id}_{model}_turn{t}", text)
+    return answers
+
+
+def response_overlap(pairs: pd.DataFrame, manifest: pd.DataFrame, mt_bench: pd.DataFrame, *,
+                     threshold: float) -> pd.DataFrame:
+    """MT-Bench answers that nearly match a HelpSteer2 response or assistant context turn. IDs and scores only."""
+    answers = mt_bench_answers(mt_bench)
+    part = manifest.set_index("pair_id").partition
+    owners, texts = [], []
+    for row in pairs.itertuples(index=False):
+        for side in (1, 2):
+            owners.append((row.pair_id, f"response_{side}"))
+            texts.append(getattr(row, f"response_{side}"))
+        for k, turn in enumerate(json.loads(row.turns)):
+            if turn["role"] == "assistant":
+                owners.append((row.pair_id, f"context_turn{k}"))
+                texts.append(turn["content"])
+    ids = list(answers)
+    rows = [{"mt_bench_answer": ids[i], "pair_id": owners[j][0], "helpsteer_text": owners[j][1],
+             "partition": part.get(owners[j][0], "unknown"), "jaccard": round(score, 4),
+             "mt_bench_words": len(answers[ids[i]].split()), "helpsteer_words": len(texts[j].split())}
+            for i, j, score in similar_pairs([shingles(answers[x]) for x in ids], [shingles(x) for x in texts], threshold)]
+    columns = ["mt_bench_answer", "pair_id", "helpsteer_text", "partition", "jaccard", "mt_bench_words", "helpsteer_words"]
+    return pd.DataFrame(rows, columns=columns).sort_values("jaccard", ascending=False).reset_index(drop=True)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--pairs", required=True)
     p.add_argument("--mt-bench", required=True)
-    p.add_argument("--out", required=True, help="Review CSV; contains dataset text, keep out of Git")
+    p.add_argument("--out", required=True, help="Review CSV; contains dataset text, keep out of Git "
+                   "(with --responses: IDs and scores only)")
+    p.add_argument("--responses", action="store_true",
+                   help="Compare MT-Bench answers with HelpSteer2 responses, using the frozen manifest")
+    p.add_argument("--manifest", default="data/splits/helpsteer_manifest.csv")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--dev-fraction", type=float, default=0.1)
     p.add_argument("--threshold", type=float, default=0.8)
     a = p.parse_args()
+    if a.responses:
+        result = response_overlap(pd.read_parquet(a.pairs), pd.read_csv(a.manifest, keep_default_na=False),
+                                  pd.read_parquet(a.mt_bench), threshold=a.threshold)
+        out = Path(a.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        result.to_csv(out, index=False)
+        counts = result.partition.value_counts().to_dict() if len(result) else {}
+        print(f"{len(result)} MT-Bench answer / HelpSteer2 text matches at Jaccard >= {a.threshold} "
+              f"(by partition: {counts}); wrote {out}")
+        return
     result = find_near_duplicates(pd.read_parquet(a.pairs), pd.read_parquet(a.mt_bench),
                                   seed=a.seed, dev_fraction=a.dev_fraction, threshold=a.threshold)
     out = Path(a.out)

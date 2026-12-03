@@ -118,9 +118,7 @@ def main() -> None:
         p.error("batch-size and max-input-tokens must be positive")
 
     if a.source == "mt_bench":
-        if a.edits:
-            p.error("Edits are only prepared for HelpSteer2 pairs")
-        items = mt_bench_items(pd.read_parquet(a.mt_bench))
+        items = mt_bench_items(pd.read_parquet(a.mt_bench), pd.read_parquet(a.edits) if a.edits else None)
     else:
         ranking = pd.read_csv(a.ranking, dtype={"margin_group": str}) if a.source in ("h1h3", "h2") else None
         pairs = select_pairs(pd.read_parquet(a.pairs), pd.read_csv(a.manifest, keep_default_na=False), ranking,
@@ -136,7 +134,9 @@ def main() -> None:
         options["device"] = a.device
     if a.backend == "ollama":
         options.update(base_url=a.ollama_url, timeout=a.timeout)
+    t_load = time.perf_counter()
     backend = make_backend(a.backend, **options)
+    load_seconds = time.perf_counter() - t_load
     started = datetime.now(timezone.utc)
     t0 = time.perf_counter()
     result = judge_items(items, backend, prompt_id=a.prompt, batch_size=a.batch_size * 2)
@@ -150,7 +150,8 @@ def main() -> None:
         "model_revision": getattr(backend, "model_revision", None) or revision,
         "dtype": getattr(backend, "dtype", a.dtype), "device": getattr(backend, "device", None),
         "adapter": a.adapter, "prompt_id": a.prompt, "prompt_sha": prompt_sha(a.prompt),
-        "max_input_tokens": a.max_input_tokens, "items": len(items), "judgments": len(result),
+        "max_input_tokens": a.max_input_tokens, "batch_size": a.batch_size,
+        "load_seconds": round(load_seconds, 2), "items": len(items), "judgments": len(result),
         "skipped": int((result.skip_reason != "").sum()), "wall_seconds": round(wall, 2),
         "skip_reasons": result.loc[result.skip_reason != "", "skip_reason"].value_counts().to_dict(),
         "input_tokens": {"max": int(token_counts.max()) if len(token_counts) else None,

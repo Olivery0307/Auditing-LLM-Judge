@@ -1,5 +1,8 @@
 """Prepare independent reviewer sheets from development edits, then summarize completed sheets.
 
+`--source mt_bench` prepares the same kind of sheets for MT-Bench edits (H4 transfer). That checks that each
+edit is valid on MT-Bench replies; the edit rules stay the ones fixed on HelpSteer2.
+
 The same prespecified examples appear in both sheets in different orders. No
 rating is inferred by code. Dataset text stays in ignored local reports/.
 """
@@ -12,6 +15,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from .items import mt_bench_pairs
+
 RATINGS = ("yes", "no", "uncertain")
 FOCUSED_EDITS = ("format_bullets", "strip_markdown", "content_removal")
 
@@ -21,12 +26,12 @@ def _key(seed: int, *parts: object) -> str:
 
 
 def prepare(edits: pd.DataFrame, pairs: pd.DataFrame, manifest: pd.DataFrame, *, seed: int,
-            per_side: int) -> pd.DataFrame:
+            per_side: int, partition: str = "development") -> pd.DataFrame:
     if per_side < 1:
         raise ValueError("per_side must be positive")
-    development = set(manifest.loc[manifest.partition == "development", "pair_id"])
-    if not set(edits.pair_id).issubset(development):
-        raise ValueError("Review edits must come only from development pairs")
+    allowed = set(manifest.loc[manifest.partition == partition, "pair_id"])
+    if not set(edits.pair_id).issubset(allowed):
+        raise ValueError(f"Review edits must come only from {partition} pairs")
     if edits.duplicated(["pair_id", "edit_id", "target_response"]).any():
         raise ValueError("Duplicate edit records")
     original = edits.merge(pairs[["pair_id", "response_1", "response_2"]], on="pair_id", validate="many_to_one")
@@ -84,6 +89,8 @@ def main() -> None:
     p.add_argument("--edits", default="data/perturbations/development_edits.parquet")
     p.add_argument("--pairs", default="data/processed/helpsteer_pairs.parquet")
     p.add_argument("--manifest", default="data/splits/helpsteer_manifest.csv")
+    p.add_argument("--source", choices=("development", "mt_bench"), default="development")
+    p.add_argument("--mt-bench", default="data/processed/mt_bench_judgments.parquet")
     p.add_argument("--out", default="reports/edit_audit_30")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--per-side", type=int, default=5)
@@ -113,8 +120,12 @@ def main() -> None:
     if not set(a.review_edits).issubset(set(edits.edit_id)):
         p.error("Requested review edit is missing from the edit manifest")
     edits = edits[edits.edit_id.isin(a.review_edits)]
-    chosen = prepare(edits, pd.read_parquet(a.pairs),
-                     pd.read_csv(a.manifest, keep_default_na=False), seed=a.seed, per_side=a.per_side)
+    if a.source == "mt_bench":
+        pairs = mt_bench_pairs(pd.read_parquet(a.mt_bench))
+        manifest = pd.DataFrame({"pair_id": pairs.pair_id, "partition": "mt_bench"})
+    else:
+        pairs, manifest = pd.read_parquet(a.pairs), pd.read_csv(a.manifest, keep_default_na=False)
+    chosen = prepare(edits, pairs, manifest, seed=a.seed, per_side=a.per_side, partition=a.source)
     out.mkdir(parents=True, exist_ok=True)
     for reviewer in ("a", "b"):
         sheet = chosen.copy()
@@ -125,7 +136,9 @@ def main() -> None:
         sheet.to_csv(out / f"reviewer_{reviewer}.csv", index=False)
     (out / "manifest.json").write_text(json.dumps({"seed": a.seed, "per_side": a.per_side,
         "cases": len(chosen), "edits": sorted(chosen.edit_id.unique()),
-        "purpose": "Independent development-only validation before primary audit"}, indent=2) + "\n")
+        "source": a.source,
+        "purpose": ("Independent development-only validation before primary audit" if a.source == "development"
+                    else "Independent validation of MT-Bench edits for the H4 transfer test")}, indent=2) + "\n")
     print(f"Prepared {len(chosen)} cases per reviewer in {out}")
 
 

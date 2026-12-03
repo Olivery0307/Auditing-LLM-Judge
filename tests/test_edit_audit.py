@@ -27,3 +27,7 @@ def test_review_cases_are_development_only_and_require_two_ratings():
     assert summarize(positive_control, positive_control).accepted_by_both.tolist() == [True, True]
     with pytest.raises(ValueError, match="development"):
         prepare(edits, pairs, manifest.assign(partition="audit"), seed=42, per_side=1)
+    mt_manifest = pd.DataFrame([{"pair_id": "p", "partition": "mt_bench"}])
+    assert len(prepare(edits, pairs, mt_manifest, seed=42, per_side=1, partition="mt_bench")) == 2
+    with pytest.raises(ValueError, match="mt_bench"):
+        prepare(edits, pairs, manifest, seed=42, per_side=1, partition="mt_bench")

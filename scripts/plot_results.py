@@ -94,7 +94,19 @@ def load(folder: Path) -> dict[str, pd.DataFrame]:
         for col in ("estimate", "ci_low", "ci_high"):
             if col in t:
                 t[col] = t[col] * 100
+    replay = folder / "replay.csv"
+    if replay.exists():   # written by `run_all.sh analysis` when replay runs exist
+        r = pd.read_csv(replay)
+        r["size"] = r.run.str.extract(r"-([\d.]+)B-")[0].astype(float)
+        for col in ("estimate", "ci_low", "ci_high"):
+            r[col] = r[col] * 100
+        tables["replay"] = r
     return tables
+
+
+def has(t: pd.DataFrame, prefix: str, **match) -> bool:
+    """Whether any row's measure starts with `prefix` (and matches the other columns): new measures may be absent."""
+    return bool(rows(t, **match).measure.str.startswith(prefix).any())
 
 
 def rows(t: pd.DataFrame, **match) -> pd.DataFrame:
@@ -432,23 +444,27 @@ def h2_overlap(folder, data_dir: Path):
 # ---------------------------------------------------------------- H4: ablation on edits
 
 
-def edit_groups(ax, t, source, setups, measure_prefix="edit_flip_", width=0.8):
+def edit_groups(ax, t, source, setups, measure_prefix="edit_flip_", width=0.8, edits=EDITS, kinds=None):
+    """Per edit type, one slot per (setup, kind). kinds: [(measure prefix, filled, legend suffix)]."""
     h4 = t["h4"]
-    step = width / len(setups)
-    for j, s in enumerate(setups):
-        for i, e in enumerate(EDITS):
+    kinds = kinds or [(measure_prefix, True, "")]
+    slots = [(s, k) for s in setups for k in kinds]
+    step = width / len(slots)
+    for j, (s, (prefix, filled, _)) in enumerate(slots):
+        for i, e in enumerate(edits):
             x = i - width / 2 + step * (j + 0.5)
-            draw_estimate(ax, x, rows(h4, source=source, measure=measure_prefix + e, setup=s), SETUP_COLOR[s],
+            draw_estimate(ax, x, rows(h4, source=source, measure=prefix + e, setup=s), SETUP_COLOR[s], filled=filled,
                           value_label=False, spread=step * 0.28, half_width=step * 0.42)
-    for i, e in enumerate(EDITS):
+    for i, e in enumerate(edits):
         if e in AUG_EDITS:
             ax.axvspan(i - 0.5, i + 0.5, color="#f3f3f3", zorder=0, linewidth=0)
-    handles = [Line2D([], [], marker="o", linestyle="", ms=8, color=SETUP_COLOR[s], label=SETUP_LABEL[s].replace("\n", " "))
-               for s in setups]
+    handles = [Line2D([], [], marker="o", linestyle="", ms=8, color=SETUP_COLOR[s], mfc=SETUP_COLOR[s] if filled else "white",
+                      mew=2, label=SETUP_LABEL[s].replace("\n", " ") + suffix)
+               for s, (_, filled, suffix) in slots]
     handles.append(Patch(facecolor="#f3f3f3", edgecolor=AXIS, label="Edit types in augmented training data"))
     ax.legend(handles=handles, loc="upper left", ncols=3)
-    ax.set_xticks(range(len(EDITS)), [EDIT_LABEL[e] for e in EDITS])
-    ax.set_xlim(-0.5, len(EDITS) - 0.5)
+    ax.set_xticks(range(len(edits)), [EDIT_LABEL[e] for e in edits])
+    ax.set_xlim(-0.5, len(edits) - 0.5)
     ax.tick_params(axis="x", length=0)
     ax.yaxis.set_major_formatter(PCT)
 
@@ -462,6 +478,90 @@ def h4_edit_flips(t, folder, setups, name, title):
                   [("Share of audit judgments whose verdict changes when one response is edited. Lower = more robust, "
                    "except content removal, where a flip can be correct."), H4_DATA.split(" Audit")[0] + " Audit pairs only.",
                    CI_NOTE + " " + SEED_NOTE])
+
+
+MT_EDITS = ["neutral_whitespace", "strip_markdown", "format_bullets"]   # DECISIONS #39
+
+
+def h4_edit_flips_mt_bench(t, folder):
+    """H4 transfer: does augmentation's formatting robustness carry over to MT-Bench?"""
+    if not has(t["h4"], "edit_flip_", source="mt_bench"):
+        return None
+    fig, ax = new_fig()
+    edit_groups(ax, t, "mt_bench", ["base", "plain", "augmented"], edits=MT_EDITS, width=0.7)
+    ax.set_ylabel("Verdicts that flip after the edit (%)")
+    ax.set_ylim(0, 36)
+    return finish(fig, folder, "h4_edit_flips_mt_bench", "H4 transfer: edit flips on MT-Bench (held out)",
+                  [("Share of MT-Bench judgments whose verdict changes when one final reply is edited; earlier turns are "
+                    "unchanged (DECISIONS #39). Lower = more robust."), H4_DATA.split(" Audit")[0],
+                   CI_NOTE + " " + SEED_NOTE])
+
+
+def h4_edit_flips_balanced(t, folder):
+    """Does order balancing (judge both orders, average) also reduce edit sensitivity?"""
+    if not has(t["h4"], "edit_flip_balanced_", source="audit"):
+        return None
+    fig, ax = new_fig(size=(12, 6.2))
+    kinds = [("edit_flip_", True, ", one order"), ("edit_flip_balanced_", False, ", order-balanced")]
+    edit_groups(ax, t, "audit", ["base", "rubric"], kinds=kinds)
+    ax.set_ylabel("Verdicts that flip after the edit (%)")
+    ax.set_ylim(0, 40)
+    return finish(fig, folder, "h4_edit_flips_order_balancing", "Edit flips with and without order balancing",
+                  [("Filled: the verdict in one order changes after the edit. Hollow: the order-balanced verdict "
+                    "(p averaged over both orders) changes. Audit pairs only."), H4_DATA.split(" Audit")[0],
+                   CI_NOTE])
+
+
+def exploratory_mt_bench_consistency_by_turn(t, folder):
+    h4 = t["h4"]
+    if not has(h4, "position_consistency_turn", source="mt_bench"):
+        return None
+    fig, ax = new_fig(size=(11, 6.2))
+    for i, s in enumerate(SETUPS):
+        c = SETUP_COLOR[s]
+        draw_estimate(ax, i - 0.17, rows(h4, source="mt_bench", measure="position_consistency_turn1", setup=s), c,
+                      value_label=False, label="Turn 1" if i == 0 else None)
+        draw_estimate(ax, i + 0.17, rows(h4, source="mt_bench", measure="position_consistency_turn2", setup=s), c,
+                      filled=False, value_label=False, label="Turn 2 (follow-up question)" if i == 0 else None)
+    setup_axis(ax, "Position consistency on MT-Bench (%)", (0, 100))
+    leg = ax.legend(loc="upper left")
+    for h in leg.legend_handles:
+        h.set_color(INK2)
+    n = rows(h4, source="mt_bench", setup="base")
+    n1 = int(rows(n, measure="position_consistency_turn1").n.iloc[0]) if len(n) else 0
+    n2 = int(rows(n, measure="position_consistency_turn2").n.iloc[0]) if len(n) else 0
+    return finish(fig, folder, "exploratory_mt_bench_consistency_by_turn",
+                  "Exploratory: is the judge less stable on turn 2 than on turn 1?",
+                  [(f"Share of MT-Bench comparisons whose verdict survives swapping the two replies, by conversation turn "
+                    f"({n1:,} turn-1 and {n2:,} turn-2 comparisons, all-tie ones included)."), CI_NOTE + " " + SEED_NOTE])
+
+
+def replay_noise_floor(t, folder):
+    """Replay flips (identical inputs, other batch size) next to whitespace flips: how much is run-to-run noise?"""
+    if "replay" not in t:
+        return None
+    rp, h3 = t["replay"], t["h3"]
+    sizes = [s for s in SIZES if len(rows(rp, measure="replay_flip", size=s))]
+    fig, ax = new_fig(size=(9, 5.6))
+    for k, s in enumerate(sizes):
+        draw_estimate(ax, k - 0.15, rows(rp, measure="replay_flip", size=s), INK2, filled=False, value_label=False,
+                      label="Replay: identical input, other batch size" if k == 0 else None)
+        draw_estimate(ax, k + 0.15, rows(h3, measure="edit_flip_neutral_whitespace", size=s), SIZE_COLOR[s],
+                      value_label=False, label="Whitespace no-op edit" if k == 0 else None)
+    ax.set_xticks(range(len(sizes)), [f"{s:g}B" for s in sizes])
+    ax.set_xlim(-0.6, len(sizes) - 0.4)
+    ax.set_ylim(0, 15)
+    ax.set_xlabel("Judge size")
+    ax.set_ylabel("Verdicts that change (%)")
+    ax.yaxis.set_major_formatter(PCT)
+    ax.tick_params(axis="x", length=0)
+    leg = ax.legend(loc="upper right")
+    for h in leg.legend_handles:
+        h.set_color(INK2)
+    return finish(fig, folder, "replay_noise_floor", "How much of the whitespace effect is run-to-run noise?",
+                  ["Hollow: share of unedited verdicts that change when the same inputs are judged again, batch size changed.",
+                   "Filled: share that change after the whitespace no-op edit (h3.csv).",
+                   "Untuned judges, H1–H3 sample. " + CI_NOTE])
 
 
 # ---------------------------------------------------------------- H1–H3: model size
@@ -704,6 +804,10 @@ def main() -> None:
                   "LoRA raises agreement with human annotators", chance=True, ylim=(40, 85)),
         h4_single_vs_balanced(t, folder),
         h4_mt_bench_turns(t, folder),
+        exploratory_mt_bench_consistency_by_turn(t, folder),
+        h4_edit_flips_balanced(t, folder),
+        h4_edit_flips_mt_bench(t, folder),
+        replay_noise_floor(t, folder),
         h4_edit_flips(t, folder, SETUPS, "h4_edit_flips_all_setups",
                       "The rubric prompt lowers most edit flips, though it lowers consistency too"),
         h4_edit_flips(t, folder, ["base", "plain", "augmented"], "h4_edit_flips_ablation",

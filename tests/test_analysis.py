@@ -6,11 +6,14 @@ from judge_audit.analysis import (
     Bootstrap,
     _standardized_difference,
     add_agreement,
+    check_judgments,
     edit_level,
     h4_seed_summary,
+    h4_table,
     mt_bench_reference,
     pair_level,
     run_label,
+    summary,
 )
 
 
@@ -93,3 +96,67 @@ def test_lora_seed_labels_and_summary_keep_runs_distinct():
     assert result.n_seeds.tolist() == [3]
     assert result["mean"].iloc[0] == pytest.approx(0.7)
     assert result["sd"].iloc[0] == pytest.approx(0.1)
+
+
+def test_check_judgments_accepts_complete_runs_with_skips():
+    j = pd.DataFrame([judgment("a", "12", 0.9), judgment("a", "21", 0.8),
+                      judgment("a", "12", 0.7, "strip_markdown", 1), judgment("a", "21", 0.6, "strip_markdown", 1)])
+    j.loc[1, "verdict"] = 0   # a skipped judgment is recorded, not missing
+    check_judgments(j, "run")
+
+
+@pytest.mark.parametrize("rows, message", [
+    ([judgment("a", "12", 0.9), judgment("a", "12", 0.8), judgment("a", "21", 0.8)], "duplicate"),
+    ([judgment("a", "12", 0.9)], "lack exactly the orders"),
+    ([judgment("a", "12", 0.9), judgment("a", "21", 0.8),
+      judgment("b", "12", 0.7, "strip_markdown", 1), judgment("b", "21", 0.6, "strip_markdown", 1)], "no unedited"),
+])
+def test_check_judgments_fails_closed(rows, message):
+    with pytest.raises(ValueError, match=message):
+        check_judgments(pd.DataFrame(rows), "run")
+
+
+def test_balanced_edit_flip_uses_the_order_averaged_verdict():
+    j = pd.DataFrame([
+        judgment("a", "12", 0.6), judgment("a", "21", 0.3),                                  # balanced 0.45 -> 1
+        judgment("a", "12", 0.9, "format_bullets", 2), judgment("a", "21", 0.55, "format_bullets", 2),  # 0.725 -> 2
+        judgment("a", "12", 0.4, "strip_markdown", 1), judgment("a", "21", 0.45, "strip_markdown", 1),  # 0.425 -> 1
+    ])
+    e = edit_level(j).set_index("edit_id")
+    assert e.loc["format_bullets", "edit_flip"] == 0.5 and e.loc["format_bullets", "edit_flip_balanced"] == 1.0
+    assert e.loc["strip_markdown", "edit_flip"] == 0.5 and e.loc["strip_markdown", "edit_flip_balanced"] == 0.0
+
+
+def test_balanced_edit_flip_needs_both_orders():
+    j = pd.DataFrame([
+        judgment("a", "12", 0.6), judgment("a", "21", 0.3),
+        judgment("a", "12", 0.9, "format_bullets", 2), judgment("a", "21", 0.3, "format_bullets", 2),
+    ])
+    j.loc[3, "verdict"] = 0   # edited pair skipped in one order
+    assert np.isnan(edit_level(j).edit_flip_balanced.iloc[0])
+
+
+def test_summary_counts_valid_draws():
+    out = summary(0.5, np.array([0.1, np.nan, 0.9, 0.5]))
+    assert out["valid_draws"] == 3 and out["ci_low"] < 0.5 < out["ci_high"]
+
+
+def test_standardized_difference_skips_tiny_strata():
+    # A 4-pair stratum would empty one arm in many draws; it is left out, so every draw stays valid.
+    rows = [("big", True, 0.3)] * 40 + [("big", False, 0.1)] * 40 + [("tiny", True, 1.0)] * 2 + [("tiny", False, 0.0)] * 2
+    f = pd.DataFrame(rows, columns=["stratum", "contested", "x"])
+    boot = Bootstrap(np.arange(len(f)), n_boot=300)
+    point, boots, n = _standardized_difference(boot, f.x.to_numpy(), f.contested.to_numpy(), f.stratum.to_numpy())
+    assert point == pytest.approx(0.2) and n == 80
+    assert np.isfinite(boots).all()
+
+
+def test_mt_bench_stability_uses_every_comparison_and_agreement_only_directional():
+    stability = pd.DataFrame({"item_id": ["c", "t"], "position_flip": [0.0, 1.0], "turn": [1, 2],
+                              "cluster": [1, 2]})
+    d = stability[stability.item_id == "c"].assign(agreement_single=[0.8], agreement_balanced=[0.8],
+                                                    n_total=[3], has_empty_response=[False])
+    rows = {r["measure"]: r for r in h4_table(d, pd.DataFrame(), "run", "mt_bench", 50, stability)}
+    assert rows["agreement_single"]["n"] == 1
+    assert rows["position_consistency"]["n"] == 2 and rows["position_consistency"]["estimate"] == 0.5
+    assert rows["position_consistency_turn2"]["n"] == 1 and rows["position_consistency_turn2"]["estimate"] == 0.0

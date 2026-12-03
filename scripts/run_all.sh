@@ -6,6 +6,9 @@
 #   bash scripts/run_all.sh core         # 0.5B pilot, edits, H1-H3, H2, untuned H4, LoRA data, LoRA smoke test
 #   bash scripts/run_all.sh plain        # plain LoRA: 3 seeds, each scored on audit and MT-Bench
 #   EDITS_APPROVED=1 bash scripts/run_all.sh augmented   # only after the two-reviewer edit audit passes
+#   bash scripts/run_all.sh mt_edits     # MT-Bench edits; then the reviewer sheets (edit_audit --source mt_bench)
+#   MT_EDITS_APPROVED=1 bash scripts/run_all.sh mt_edits # judge edited MT-Bench: base, rubric, 6 LoRA adapters
+#   bash scripts/run_all.sh replay       # rerun unedited H1-H3 inputs at another batch size (noise floor)
 #   PRICE=<VM dollars per hour> bash scripts/run_all.sh analysis
 #
 # Run inside tmux. Finished steps are skipped and LoRA training resumes from its last checkpoint,
@@ -30,6 +33,11 @@ H4_MODEL=qwen1p5b
 SEEDS=(1 2 3)
 H1H3_EDITS=data/perturbations/h1h3_edits.parquet
 AUDIT_EDITS=data/perturbations/audit_edits.parquet
+MT_EDITS=data/perturbations/mt_bench_edits.parquet
+MT_EDIT_TYPES=(neutral_whitespace strip_markdown format_bullets)   # DECISIONS #39
+# Replay batch sizes: different from batch() so each input gets other neighbours and padding.
+replay_batch() { case $1 in qwen7b) echo 4 ;; qwen14b) echo 2 ;; *) echo 8 ;; esac; }
+REPLAY_SIZES=(qwen1p5b qwen7b qwen14b)   # 0.5B always answers A (DECISIONS #4)
 DRY=0
 BACKEND=${BACKEND:-transformers}
 # The fake backend needs no model libraries, so a laptop check skips the large install.
@@ -146,6 +154,40 @@ core() {
   lora_smoke
 }
 
+# MT-Bench edits for the H4 transfer test. The edited replies are built first; judging waits for the
+# reviewers' check of a sample (edit_audit --source mt_bench), like the augmented LoRA waits for its audit.
+mt_edits() {
+  perturb mt_bench "$MT_EDITS" --edits "${MT_EDIT_TYPES[@]}"
+  if [[ ${MT_EDITS_APPROVED:-0} != 1 ]]; then
+    log "MT-Bench edits not judged yet: review a sample with"
+    log "  uv run python -m judge_audit.edit_audit --source mt_bench --edits $MT_EDITS --review-edits strip_markdown format_bullets --out reports/edit_audit_mt"
+    log "then rerun with MT_EDITS_APPROVED=1."
+    return
+  fi
+  local prompt cond seed dir
+  for prompt in baseline_v1 rubric_v1; do
+    judge "results/h4/${H4_MODEL}_${prompt}_mt_edits.parquet" --source mt_bench --edits "$MT_EDITS" --prompt "$prompt" \
+      --model "$(model $H4_MODEL)" --batch-size "$(batch $H4_MODEL)"
+  done
+  for cond in plain augmented; do
+    for seed in "${SEEDS[@]}"; do
+      dir=results/lora/${cond}_seed${seed}
+      if [[ ! -d $dir/adapter ]]; then log "TODO  $dir/adapter (needed for MT-Bench edits)"; continue; fi
+      judge "results/h4/lora_${cond}_s${seed}_mt_edits.parquet" --source mt_bench --edits "$MT_EDITS" \
+        --adapter "$dir/adapter" --model "$(model $H4_MODEL)" --batch-size "$(batch $H4_MODEL)"
+    done
+  done
+}
+
+# Replay: the unedited H1-H3 inputs again, same model and prompt, only the batch size changed.
+replay() {
+  local s
+  for s in "${REPLAY_SIZES[@]}"; do
+    judge "results/replay/${s}_h1h3.parquet" --source h1h3 --k 400 \
+      --model "$(model $s)" --batch-size "$(replay_batch $s)"
+  done
+}
+
 augmented() {
   if [[ ${EDITS_APPROVED:-0} != 1 && $DRY == 0 ]]; then
     echo "The augmented LoRA trains on format_bullets and strip_markdown edits. Run it only after the" >&2
@@ -160,15 +202,30 @@ analysis() {
   local out
   out=reports/analysis_$(date +%Y%m%d_%H%M)
   shopt -s nullglob
-  local runs=(results/h1h3/*.parquet results/h2/*.parquet results/h4/*.parquet)
+  # An *_mt_edits run re-judges the unedited MT-Bench items too, so it replaces its *_mt run.
+  local f runs=(results/h1h3/*.parquet results/h2/*.parquet)
+  for f in results/h4/*.parquet; do
+    if [[ $f == *_mt.parquet && -f ${f%.parquet}_edits.parquet ]]; then continue; fi
+    runs+=("$f")
+  done
   log "analysis of ${#runs[@]} runs -> $out"
   uv run python -m judge_audit.analysis --runs "${runs[@]}" --dollars-per-hour "$PRICE" --out "$out"
+  local s pairs=()
+  for s in "${REPLAY_SIZES[@]}"; do
+    if [[ -f results/replay/${s}_h1h3.json ]]; then
+      pairs+=(--pair "results/h1h3/${s}_baseline.parquet" "results/replay/${s}_h1h3.parquet")
+    fi
+  done
+  if (( ${#pairs[@]} )); then
+    log "replay comparison -> $out/replay.csv"
+    uv run python -m judge_audit.replay "${pairs[@]}" --out "$out"
+  fi
 }
 
 phase=${1:-}
 case $phase in
-  status) DRY=1; core; lora plain; augmented ;;
-  core|plain|augmented|analysis)
+  status) DRY=1; core; lora plain; augmented; MT_EDITS_APPROVED=1 mt_edits; replay ;;
+  core|plain|augmented|mt_edits|replay|analysis)
     mkdir -p logs
     exec > >(tee -a logs/run_all.log) 2>&1
     log "=== run_all.sh $phase ($(git rev-parse --short HEAD)) ==="
@@ -176,8 +233,10 @@ case $phase in
       core) core ;;
       plain) lora plain ;;
       augmented) augmented ;;
+      mt_edits) mt_edits ;;
+      replay) replay ;;
       analysis) analysis ;;
     esac
     log "=== $phase finished ===" ;;
-  *) sed -n '2,13p' "$0"; exit 1 ;;
+  *) sed -n '2,17p' "$0"; exit 1 ;;
 esac

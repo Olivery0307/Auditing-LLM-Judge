@@ -14,6 +14,7 @@ Data preparation, partitions and file formats are in [DATA.md](DATA.md). How to 
 | Eligibility | At least 3 annotators, raw votes, distinct responses | Settled |
 | Margin groups | Unanimous margin rounded to 1, 2 or 3, plus contested | Settled |
 | Near-duplicates | 31 removed after manual review | Settled |
+| MT-Bench answer overlap | `near_duplicates --responses` compares every MT-Bench model answer with every HelpSteer2 response and assistant context turn (word 5-gram Jaccard). On 2026-12-02: 3 matches at ≥ 0.8 and 5 at ≥ 0.5, all trivial: two one-word answers ("Sure!", "true.") and one 7-word refusal. No substantive answer is shared, so nothing is excluded. Base-model exposure to HelpSteer2 or MT-Bench during Qwen2.5 pretraining is unknown | Checked (2026-12-02) |
 | Sample order | Ranked within each group with seed 42 | Settled |
 
 ## Sample size and compute
@@ -36,7 +37,7 @@ Data preparation, partitions and file formats are in [DATA.md](DATA.md). How to 
 | 9 | Prompt wording | `baseline_v1` and `rubric_v1` (rubric: HelpSteer attributes in order; tells the judge to ignore order, length and formatting) | Any wording change gets a new prompt ID. Pick or refine on `development` only | `prompts.py` |
 | 10 | Multi-turn prompts | Show the full conversation as a transcript; the judged responses answer the last user turn | 29% of prompts are multi-turn. Report them separately as a check | `prompts.py` |
 | 11 | Long inputs | No truncation; skip and log inputs over 8,192 tokens | Pilot maximum was 2,370 tokens; longest pair is about 14,400 characters | `judge --max-input-tokens` |
-| 12 | Repeat no-op | Not run | **Settled.** Deterministic token scoring makes exact repeats uninformative; `neutral_whitespace` is the no-op | — |
+| 12 | Repeat no-op | **Replay** (added 2026-12-02): rerun the unedited H1–H3 inputs for 1.5B, 7B and 14B with only the batch size changed (8, 4, 2 instead of 16, 8, 4), and count verdict changes | **Default.** Scoring is deterministic only for an identical batch arrangement: in bf16, other neighbours and padding can shift probabilities and flip a near-50/50 pair. The replay flip rate is the noise floor for every edit flip, including `neutral_whitespace` (4.3–10.9% flips in the 2026-11-30 run). A replay may change nothing but the batch size; `replay` checks model, revision, dtype and prompt | `run_all.sh replay`, `judge_audit.replay` |
 | 13 | Seeds | Not used for judging | `evaluation_seeds` in the example config only matter for sampling-based judging | — |
 
 ## Edits
@@ -57,12 +58,12 @@ All edits change one response at a time, regardless of which one humans preferre
 | # | Decision | Prototype default | Why / what to check | Where |
 |---|---|---|---|---|
 | 20 | Agreement with humans | **Soft agreement**: share of annotators who chose the judge's response | **Settled.** Works for contested pairs; report MT-Bench directional coverage separately | `analysis.py` |
-| 21 | Standard vs balanced judge | Single-order (each order counts) is the baseline; order-balanced (average both orders) is the mitigation | **Settled.** Compare agreement and edit sensitivity as well as position consistency | `analysis.py` |
+| 21 | Standard vs balanced judge | Single-order (each order counts) is the baseline; order-balanced (average both orders) is the mitigation | **Settled.** Compare agreement and edit sensitivity as well as position consistency. Balanced edit flip (added 2026-12-02): the order-balanced verdict before vs. after the edit, only where both orders are scored before and after; reported in H4 as `edit_flip_balanced_<edit>` | `analysis.py`, `edit_level` |
 | 22 | H1 test | Position-flip rate per margin group; difference margin 1 minus margin 3 | No trend test across 1, 2, 3 yet | `h1_table` |
-| 23 | H2 test | Separate full common-support sample: all 677 overlapping contested and 361 eligible unanimous controls; raw and standardized differences within margin bin and annotator count | **Settled sampling.** Excludes contested margin <1; do not generalize adjusted effect outside overlap. Regression remains optional | `judge --source h2`, `h2_table` |
+| 23 | H2 test | Separate full common-support sample: all 677 overlapping contested and 361 eligible unanimous controls; raw and standardized differences within margin bin and annotator count | **Settled sampling.** Excludes contested margin <1; do not generalize adjusted effect outside overlap. Regression remains optional. **Default (2026-12-02):** the standardized differences skip strata with fewer than 10 pairs (the two 6-annotator strata, 4 and 5 pairs). Before this, a bootstrap draw that emptied one side of a tiny stratum became NaN and was dropped silently: about 40% of draws for the annotator-adjusted difference in the 2026-11-30 run | `judge --source h2`, `h2_table`, `H2_MIN_STRATUM_PAIRS` |
 | 24 | H2 outcome | Position flips only | Add edit flips if "less stable" should include them | `h2_table` |
 | 25 | H3 comparison | Separate CIs per model; overall numbers reweight groups to the full pool | Paired model-vs-model differences are not computed yet | `h3_table` |
-| 26 | Confidence intervals | 1,000 cluster-bootstrap draws; clusters = prompts (HelpSteer2) or questions (MT-Bench) | **Settled.** Variants and repeated MT-Bench judgments remain within clusters | `Bootstrap` |
+| 26 | Confidence intervals | 1,000 cluster-bootstrap draws; clusters = prompts (HelpSteer2) or questions (MT-Bench) | **Settled.** Variants and repeated MT-Bench judgments remain within clusters. Every table reports `valid_draws`, the number of draws the CI was computed from (added 2026-12-02) | `Bootstrap`, `summary` |
 | 27 | Multiple testing | None | Decide before final results | — |
 
 ## LoRA (H4)
@@ -82,7 +83,8 @@ All edits change one response at a time, regardless of which one humans preferre
 
 | # | Decision | Prototype default | Why / what to check | Where |
 |---|---|---|---|---|
-| 35 | Human reference | Non-tie vote share; all-tie comparisons lack a directional reference | **Settled.** Report coverage: 1,518/1,814 comparisons have a directional reference | `mt_bench_reference`, `h4_table` |
-| 36 | Turns | Both turns primary overall, also reported separately | **Settled.** Turn 2 is exploratory in turn-specific interpretation | `h4_table` |
+| 35 | Human reference | Non-tie vote share; all-tie comparisons lack a directional reference | **Settled.** Report coverage: 1,518/1,814 comparisons have a directional reference. The reference restricts **agreement** only: position consistency and edit flips use every comparison with both orders scored (all 1,814; changed 2026-12-02, the 2026-11-30 tables used 1,518) | `mt_bench_reference`, `mt_bench_info`, `h4_table` |
+| 36 | Turns | Both turns primary overall, also reported separately | **Settled.** Turn 2 is exploratory in turn-specific interpretation. Agreement and position consistency are both reported per turn (`position_consistency_turn1/2` added 2026-12-02) | `h4_table` |
 | 37 | Empty answers | Keep in primary analysis; exclude in sensitivity check | **Settled.** Eight comparisons have an empty response | `h4_table` |
 | 38 | Minimum judgments | All comparisons in primary analysis; report n≥2 sensitivity | **Settled.** 853/1,814 have only one judgment; restricting primary loses too much coverage | `h4_table` |
+| 39 | MT-Bench edits (H4 transfer) | `neutral_whitespace`, `strip_markdown` and `format_bullets` on the judged (final) reply of every comparison; earlier turns, including each model's turn-1 answer, stay unchanged. Same edit functions as HelpSteer2 | **Default (2026-12-02).** Edits test finished judges and feed nothing back; rules were fixed on HelpSteer2. Locally 877 bullet and 843 Markdown edits apply (of 3,628 replies). Reviewer check with `edit_audit --source mt_bench`; its size is for the team to decide | `perturb --source mt_bench`, `mt_bench_items` |
