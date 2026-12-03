@@ -5,6 +5,10 @@ the text unchanged is recorded as not applicable instead of producing a
 duplicate. Edited versions inherit the original pair's partition, and each
 is marked `unreviewed` until two reviewers check it (plan section 4).
 
+`--source mt_bench` edits the judged (final) reply of each MT-Bench
+comparison for the H4 transfer test; `pair_id` then holds the comparison_id.
+The edit rules were fixed on HelpSteer2, so nothing is chosen on MT-Bench.
+
 Edits (see DECISIONS.md for why these and what is still open):
   neutral_whitespace  no-op: strip trailing spaces per line, end with one newline
   format_bullets      put "- " before each paragraph, keeping its line breaks
@@ -22,6 +26,8 @@ import re
 from pathlib import Path
 
 import pandas as pd
+
+from .items import mt_bench_pairs
 
 FILLER_OPEN = "Sure! Here is my response to your request."
 FILLER_CLOSE = "I hope this helps! Let me know if you have any other questions."
@@ -109,8 +115,10 @@ def build_edits(pairs: pd.DataFrame, edit_ids: list[str]) -> pd.DataFrame:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--source", choices=("h1h3", "audit", "development"), default="h1h3",
-                   help="h1h3: ranks 1..edit-k per group; audit/development: every eligible pair")
+    p.add_argument("--source", choices=("h1h3", "audit", "development", "mt_bench"), default="h1h3",
+                   help="h1h3: ranks 1..edit-k per group; audit/development: every eligible pair; "
+                        "mt_bench: every comparison's final reply")
+    p.add_argument("--mt-bench", default="data/processed/mt_bench_judgments.parquet")
     p.add_argument("--pairs", default="data/processed/helpsteer_pairs.parquet")
     p.add_argument("--ranking", default="data/splits/h1h3_ranking.csv")
     p.add_argument("--manifest", default="data/splits/helpsteer_manifest.csv")
@@ -118,8 +126,13 @@ def main() -> None:
     p.add_argument("--edits", nargs="+", default=list(EDITS))
     p.add_argument("--out", required=True)
     a = p.parse_args()
-    pairs = pd.read_parquet(a.pairs)
-    if a.source == "h1h3":
+    if a.source == "mt_bench":
+        pairs = mt_bench_pairs(pd.read_parquet(a.mt_bench))
+    else:
+        pairs = pd.read_parquet(a.pairs)
+    if a.source == "mt_bench":
+        chosen = set(pairs.pair_id)
+    elif a.source == "h1h3":
         ranking = pd.read_csv(a.ranking, dtype={"margin_group": str})
         chosen = set(ranking.loc[ranking["rank"] <= a.edit_k, "pair_id"])
     else:
