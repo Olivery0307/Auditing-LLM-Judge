@@ -14,6 +14,7 @@ Data preparation, partitions and file formats are in [DATA.md](DATA.md). How to 
 | Eligibility | At least 3 annotators, raw votes, distinct responses | Settled |
 | Margin groups | Unanimous margin rounded to 1, 2 or 3, plus contested | Settled |
 | Near-duplicates | 31 removed after manual review | Settled |
+| MT-Bench answer overlap | `near_duplicates --responses` compares every MT-Bench model answer with every HelpSteer2 response and assistant context turn (word 5-gram Jaccard). On 2026-12-02: 3 matches at ≥ 0.8 and 5 at ≥ 0.5, all trivial: two one-word answers ("Sure!", "true.") and one 7-word refusal. No substantive answer is shared, so nothing is excluded. Base-model exposure to HelpSteer2 or MT-Bench during Qwen2.5 pretraining is unknown | Checked (2026-12-02) |
 | Sample order | Ranked within each group with seed 42 | Settled |
 
 ## Sample size and compute
