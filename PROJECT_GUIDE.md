@@ -120,7 +120,7 @@ Pairs that share a normalized prompt stay in one partition. The split manifest a
 - Full A100 run (2026-11-30, code commit `3687e7d`): 0.5B pilot, H1–H3 with four sizes, H2 overlap sample, untuned H4 (baseline and rubric prompts), and plain and augmented LoRA with 3 seeds each. Results: `results_summary/2026-11-30/`.
 - Two-reviewer edit audit (2026-12-01): formatting edits accepted 10/10 each; content removal 4/10, reported as a limitation (`DECISIONS.md` items 18 and 19).
 - Slide figures for the run: `scripts/plot_results.py` → `results_summary/2026-11-30/figures/`.
-- Unit test suite passes: 46 tests.
+- Unit test suite passes: 68 tests.
 - Local data rebuilt successfully on 2026-11-28:
   - 9,125 HelpSteer2 pairs.
   - 3,355 MT-Bench human judgments representing 1,814 comparisons.
@@ -130,13 +130,13 @@ Pairs that share a normalized prompt stay in one partition. The split manifest a
 ### Not completed or not validated
 
 - The vLLM backend has not been tested.
-- The per-item judgments and LoRA training logs of the 2026-11-30 run are not in the repo, so its tables can't be regenerated from the repo alone.
-- Not yet measured: MT-Bench edit flips (H4 transfer) and position consistency by MT-Bench turn (`results_summary/2026-11-30/figures/README.md`, "What this run cannot show yet").
+- The per-item judgments and LoRA training records of the 2026-11-30 run are git-ignored, so a fresh clone can't regenerate its tables; a local copy was used to regenerate them on 2026-12-02 (`DECISIONS.md`, "Reanalysis"). The LoRA adapters are not in the repo.
+- Not yet measured: MT-Bench edit flips (H4 transfer) and the replay noise floor (`results_summary/2026-11-30/figures/README.md`, "What this run cannot show yet").
 - Multiple-testing policy is still open (`DECISIONS.md` item 27).
 
 ### Immediate next step
 
-Before a new GPU run, recover the completed development review packet: this checkout has reviewer B's ratings, but reviewer A's local sheet is blank. The run gate needs both sheets. Use a fresh `RUN_ROOT` and follow the staged commands in `README.md`; `core` checks the review evidence before edited inference, then prepares matched LoRA input. Run `plain`, `augmented`, the MT-Bench edit review and edit stage, `replay`, and `analysis`. Recovering the 2026-11-30 per-item judgments would allow corrected H2 and MT-Bench analysis without rerunning those inferences.
+The 2026-11-30 judgments were reanalysed on CPU with the current code (corrected H2, MT-Bench consistency on all comparisons, per-turn consistency, balanced edit flips, paired CIs), so those inferences need no GPU rerun. Two GPU stages remain: `replay` (batch-size noise floor) and `mt_edits` (H4 transfer to MT-Bench), which first needs the MT-Bench edit review sheets completed by two reviewers and the six 2026-11-30 LoRA adapters. Copy both completed development sheets from `reports/edit_audit_30/` to the VM (they pass `review_gate`). Use a fresh `RUN_ROOT` and follow the staged commands in `README.md`.
 
 ## 6. Tracked files
 
@@ -221,7 +221,7 @@ These files are intentionally ignored by Git because they contain downloaded dat
 | `reports/helpsteer_audit.json` | Preprocessing audit and invalid-record counts. |
 | `reports/stratum_counts.csv` | Counts by vote/eligibility/margin strata. |
 | `reports/mt_bench_audit.json` | MT-Bench processing audit. |
-| `reports/edit_audit_30/reviewer_a.csv`, `reviewer_b.csv` | Identical 30 development-only edit cases in separate orders; the local A sheet is blank, B is filled. Recover the completed review evidence before a real rerun. |
+| `reports/edit_audit_30/reviewer_a.csv`, `reviewer_b.csv` | Identical 30 development-only edit cases in separate orders; both completed (DECISIONS #19). Share outside git and open only in a text editor or pandas. |
 | `data/processed/helpsteer_pairs.parquet` | 9,125 pair-level HelpSteer2 records with text, votes, margins, turns, provenance, and eligibility. |
 | `data/processed/mt_bench_judgments.parquet` | 3,355 canonicalized MT-Bench human judgments. |
 | `data/splits/helpsteer_manifest.csv` | 9,125 frozen partition assignments. Hash matches `12faa865…e79a`. |
@@ -231,7 +231,7 @@ These files are intentionally ignored by Git because they contain downloaded dat
 | `data/perturbations/` | Local edit manifests; new run edits are stored under `RUN_ROOT/edits/`. |
 | `data/lora/` | Generated plain/augmented LoRA JSONL; `lora_data --check` verifies them against frozen inputs. |
 | `RUN_ROOT/` | New run's judgments, adapters, approvals, revision pins, timing, preflight report, analysis, and logs. |
-| `results_summary/2026-11-30/` | Published aggregate tables and figures from the prior GPU run; raw judgments are absent locally. |
+| `results_summary/2026-11-30/` | Aggregate tables and figures from the 2026-11-30 GPU run, regenerated with the current analysis on 2026-12-02; the raw judgments stay in the git-ignored `results/`. |
 
 ## 8. Local commands
 

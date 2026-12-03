@@ -1,0 +1,10 @@
+run,measure,n,estimate,ci_low,ci_high,valid_draws,batch_size_original,batch_size_replay
+Qwen2.5-1.5B-Instruct / baseline_v1 / base,replay_flip,3200,0.0128,0.0091,0.0169,1000.0,16,8
+Qwen2.5-1.5B-Instruct / baseline_v1 / base,abs_p_change_mean,3200,0.011,0.0101,0.0119,1000.0,16,8
+Qwen2.5-1.5B-Instruct / baseline_v1 / base,abs_p_change_max,3200,0.184636,,,,16,8
+Qwen2.5-7B-Instruct / baseline_v1 / base,replay_flip,3200,0.0044,0.0022,0.0069,1000.0,8,4
+Qwen2.5-7B-Instruct / baseline_v1 / base,abs_p_change_mean,3200,0.0051,0.0042,0.0059,1000.0,8,4
+Qwen2.5-7B-Instruct / baseline_v1 / base,abs_p_change_max,3200,0.456479,,,,8,4
+Qwen2.5-14B-Instruct / baseline_v1 / base,replay_flip,3200,0.0037,0.0019,0.0059,1000.0,4,2
+Qwen2.5-14B-Instruct / baseline_v1 / base,abs_p_change_mean,3200,0.0052,0.0044,0.006,1000.0,4,2
+Qwen2.5-14B-Instruct / baseline_v1 / base,abs_p_change_max,3200,0.399759,,,,4,2
