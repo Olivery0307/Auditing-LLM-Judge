@@ -6,6 +6,7 @@ from judge_audit.analysis import (
     Bootstrap,
     _standardized_difference,
     add_agreement,
+    check_judgments,
     edit_level,
     h4_seed_summary,
     mt_bench_reference,
@@ -93,3 +94,21 @@ def test_lora_seed_labels_and_summary_keep_runs_distinct():
     assert result.n_seeds.tolist() == [3]
     assert result["mean"].iloc[0] == pytest.approx(0.7)
     assert result["sd"].iloc[0] == pytest.approx(0.1)
+
+
+def test_check_judgments_accepts_complete_runs_with_skips():
+    j = pd.DataFrame([judgment("a", "12", 0.9), judgment("a", "21", 0.8),
+                      judgment("a", "12", 0.7, "strip_markdown", 1), judgment("a", "21", 0.6, "strip_markdown", 1)])
+    j.loc[1, "verdict"] = 0   # a skipped judgment is recorded, not missing
+    check_judgments(j, "run")
+
+
+@pytest.mark.parametrize("rows, message", [
+    ([judgment("a", "12", 0.9), judgment("a", "12", 0.8), judgment("a", "21", 0.8)], "duplicate"),
+    ([judgment("a", "12", 0.9)], "lack exactly the orders"),
+    ([judgment("a", "12", 0.9), judgment("a", "21", 0.8),
+      judgment("b", "12", 0.7, "strip_markdown", 1), judgment("b", "21", 0.6, "strip_markdown", 1)], "no unedited"),
+])
+def test_check_judgments_fails_closed(rows, message):
+    with pytest.raises(ValueError, match=message):
+        check_judgments(pd.DataFrame(rows), "run")

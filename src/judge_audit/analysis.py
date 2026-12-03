@@ -28,6 +28,35 @@ UNANIMOUS = ("1", "2", "3")
 
 # ---------- per-item tables ----------
 
+ORDERS = frozenset({"12", "21"})
+
+
+def check_judgments(judgments: pd.DataFrame, run: str) -> None:
+    """Fail closed: every (item, edit, side) has exactly one row per order, and every edit has its unedited item.
+
+    Skipped judgments stay in the file with verdict 0 and are counted, not treated as missing.
+    """
+    key = ["item_id", "edit_id", "target_response", "order"]
+    duplicated = judgments.duplicated(key)
+    if duplicated.any():
+        raise ValueError(f"{run}: {int(duplicated.sum())} duplicate judgments for the same item, edit, side and order")
+    orders = judgments.groupby(key[:3]).order.agg(frozenset)
+    incomplete = orders[orders != ORDERS]
+    if len(incomplete):
+        raise ValueError(f"{run}: {len(incomplete)} item/edit/side groups lack exactly the orders 12 and 21, "
+                         f"e.g. {incomplete.index[0]}")
+    orphans = set(judgments.loc[judgments.edit_id != "none", "item_id"]) - set(
+        judgments.loc[judgments.edit_id == "none", "item_id"])
+    if orphans:
+        raise ValueError(f"{run}: {len(orphans)} edited items have no unedited judgments, e.g. {min(orphans)}")
+
+
+def _check_known(ids: pd.Series, known, run: str, what: str) -> None:
+    unknown = set(ids) - set(known)
+    if unknown:
+        raise ValueError(f"{run}: {len(unknown)} judged items are not in {what}, e.g. {min(unknown)}")
+
+
 def pair_level(judgments: pd.DataFrame) -> pd.DataFrame:
     """One row per unedited item with both orders scored."""
     base = judgments[judgments.edit_id == "none"]
@@ -242,11 +271,13 @@ def analyze(run_paths: list[Path], *, pairs: pd.DataFrame, manifest: pd.DataFram
         meta = json.loads(path.with_suffix(".json").read_text())
         judgments = pd.read_parquet(path)
         run, source = run_label(meta), meta["source"]
+        check_judgments(judgments, run)
         d, edits = pair_level(judgments), edit_level(judgments)
         if source == "mt_bench":
             if mt is None:
                 raise ValueError("MT-Bench run given but the MT-Bench judgments file is missing")
             ref = mt_bench_reference(mt)
+            _check_known(judgments.item_id, mt.comparison_id, run, "the MT-Bench judgments file")
             total = len(d)
             d = d[d.item_id.isin(ref.index)]
             d = add_agreement(d, ref.share_1, ref.share_2).join(
@@ -256,6 +287,7 @@ def analyze(run_paths: list[Path], *, pairs: pd.DataFrame, manifest: pd.DataFram
                                  "n": total, "estimate": round(len(d) / total, 4) if total else float("nan"),
                                  "ci_low": float("nan"), "ci_high": float("nan")})
         else:
+            _check_known(judgments.item_id, info.item_id, run, "the pairs file and split manifest")
             d = d.merge(info, on="item_id")
             d = add_agreement(d, info.set_index("item_id").vote_share_response_1,
                               info.set_index("item_id").vote_share_response_2)
