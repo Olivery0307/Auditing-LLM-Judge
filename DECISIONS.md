@@ -57,12 +57,12 @@ All edits change one response at a time, regardless of which one humans preferre
 | # | Decision | Prototype default | Why / what to check | Where |
 |---|---|---|---|---|
 | 20 | Agreement with humans | **Soft agreement**: share of annotators who chose the judge's response | **Settled.** Works for contested pairs; report MT-Bench directional coverage separately | `analysis.py` |
-| 21 | Standard vs balanced judge | Single-order (each order counts) is the baseline; order-balanced (average both orders) is the mitigation | **Settled.** Compare agreement and edit sensitivity as well as position consistency | `analysis.py` |
+| 21 | Standard vs balanced judge | Single-order (each order counts) is the baseline; order-balanced (average both orders) is the mitigation | **Settled.** Compare agreement and edit sensitivity as well as position consistency. Balanced edit flip (added 2026-12-02): the order-balanced verdict before vs. after the edit, only where both orders are scored before and after; reported in H4 as `edit_flip_balanced_<edit>` | `analysis.py`, `edit_level` |
 | 22 | H1 test | Position-flip rate per margin group; difference margin 1 minus margin 3 | No trend test across 1, 2, 3 yet | `h1_table` |
-| 23 | H2 test | Separate full common-support sample: all 677 overlapping contested and 361 eligible unanimous controls; raw and standardized differences within margin bin and annotator count | **Settled sampling.** Excludes contested margin <1; do not generalize adjusted effect outside overlap. Regression remains optional | `judge --source h2`, `h2_table` |
+| 23 | H2 test | Separate full common-support sample: all 677 overlapping contested and 361 eligible unanimous controls; raw and standardized differences within margin bin and annotator count | **Settled sampling.** Excludes contested margin <1; do not generalize adjusted effect outside overlap. Regression remains optional. **Default (2026-12-02):** the standardized differences skip strata with fewer than 10 pairs (the two 6-annotator strata, 4 and 5 pairs). Before this, a bootstrap draw that emptied one side of a tiny stratum became NaN and was dropped silently: about 40% of draws for the annotator-adjusted difference in the 2026-11-30 run | `judge --source h2`, `h2_table`, `H2_MIN_STRATUM_PAIRS` |
 | 24 | H2 outcome | Position flips only | Add edit flips if "less stable" should include them | `h2_table` |
 | 25 | H3 comparison | Separate CIs per model; overall numbers reweight groups to the full pool | Paired model-vs-model differences are not computed yet | `h3_table` |
-| 26 | Confidence intervals | 1,000 cluster-bootstrap draws; clusters = prompts (HelpSteer2) or questions (MT-Bench) | **Settled.** Variants and repeated MT-Bench judgments remain within clusters | `Bootstrap` |
+| 26 | Confidence intervals | 1,000 cluster-bootstrap draws; clusters = prompts (HelpSteer2) or questions (MT-Bench) | **Settled.** Variants and repeated MT-Bench judgments remain within clusters. Every table reports `valid_draws`, the number of draws the CI was computed from (added 2026-12-02) | `Bootstrap`, `summary` |
 | 27 | Multiple testing | None | Decide before final results | — |
 
 ## LoRA (H4)
@@ -82,7 +82,7 @@ All edits change one response at a time, regardless of which one humans preferre
 
 | # | Decision | Prototype default | Why / what to check | Where |
 |---|---|---|---|---|
-| 35 | Human reference | Non-tie vote share; all-tie comparisons lack a directional reference | **Settled.** Report coverage: 1,518/1,814 comparisons have a directional reference | `mt_bench_reference`, `h4_table` |
-| 36 | Turns | Both turns primary overall, also reported separately | **Settled.** Turn 2 is exploratory in turn-specific interpretation | `h4_table` |
+| 35 | Human reference | Non-tie vote share; all-tie comparisons lack a directional reference | **Settled.** Report coverage: 1,518/1,814 comparisons have a directional reference. The reference restricts **agreement** only: position consistency and edit flips use every comparison with both orders scored (all 1,814; changed 2026-12-02, the 2026-11-30 tables used 1,518) | `mt_bench_reference`, `mt_bench_info`, `h4_table` |
+| 36 | Turns | Both turns primary overall, also reported separately | **Settled.** Turn 2 is exploratory in turn-specific interpretation. Agreement and position consistency are both reported per turn (`position_consistency_turn1/2` added 2026-12-02) | `h4_table` |
 | 37 | Empty answers | Keep in primary analysis; exclude in sensitivity check | **Settled.** Eight comparisons have an empty response | `h4_table` |
 | 38 | Minimum judgments | All comparisons in primary analysis; report n≥2 sensitivity | **Settled.** 853/1,814 have only one judgment; restricting primary loses too much coverage | `h4_table` |

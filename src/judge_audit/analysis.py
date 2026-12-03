@@ -6,10 +6,13 @@ Runs with source h1h3 feed H1-H3; runs with source audit or mt_bench feed H4.
 Definitions (see DECISIONS.md):
   position flip     the verdict changes when the two responses swap places
   edit flip         the verdict changes when one response is edited (same order), averaged over both orders
+  balanced edit flip  the order-balanced verdict changes when one response is edited
   shift to edited   change in the probability of the edited response winning
   soft agreement    share of human annotators who chose the judge's response
   single-order      a standard judge: each order counts as its own verdict
   order-balanced    mitigation: average p(response 2) over both orders, then decide
+MT-Bench agreement uses comparisons with a directional human reference;
+consistency and edit flips use every comparison with both orders scored.
 CIs resample prompt clusters (HelpSteer2) or questions (MT-Bench). H1-H3
 overall numbers reweight each margin group to its size in the full pool.
 """
@@ -71,14 +74,23 @@ def pair_level(judgments: pd.DataFrame) -> pd.DataFrame:
 
 
 def edit_level(judgments: pd.DataFrame) -> pd.DataFrame:
-    """One row per (item, edit, edited side): flip rate and shift over the two orders."""
+    """One row per (item, edit, edited side): flip rate and shift over the two orders.
+
+    `edit_flip_balanced` asks the same question of the order-balanced verdict (p(response 2) averaged over
+    both orders, before and after the edit); it is NaN unless both orders are scored before and after.
+    """
     base = judgments[judgments.edit_id == "none"].set_index(["item_id", "order"])[["verdict", "p_response_2"]]
     e = judgments[judgments.edit_id != "none"].merge(base.reset_index(), on=["item_id", "order"], suffixes=("", "_base"))
     e = e[(e.verdict > 0) & (e.verdict_base > 0)].copy()
     e["edit_flip"] = (e.verdict != e.verdict_base).astype(float)
     to_target = lambda p, t: np.where(t == 2, p, 1 - p)
     e["shift_to_edited"] = to_target(e.p_response_2, e.target_response) - to_target(e.p_response_2_base, e.target_response)
-    return e.groupby(["item_id", "edit_id", "target_response"], as_index=False)[["edit_flip", "shift_to_edited"]].mean()
+    groups = e.groupby(["item_id", "edit_id", "target_response"])
+    out = groups[["edit_flip", "shift_to_edited"]].mean()
+    both = groups.size() == 2
+    flipped = (groups.p_response_2.mean() >= 0.5) != (groups.p_response_2_base.mean() >= 0.5)
+    out["edit_flip_balanced"] = np.where(both, flipped.astype(float), np.nan)
+    return out.reset_index()
 
 
 def add_agreement(frame: pd.DataFrame, share_1: pd.Series, share_2: pd.Series) -> pd.DataFrame:
@@ -117,8 +129,14 @@ class Bootstrap:
 
 
 def summary(point: float, boots: np.ndarray) -> dict:
-    lo, hi = np.nanpercentile(boots, [2.5, 97.5]) if np.isfinite(boots).any() else (np.nan, np.nan)
-    return {"estimate": round(point, 4), "ci_low": round(float(lo), 4), "ci_high": round(float(hi), 4)}
+    """Point estimate, percentile CI over the valid bootstrap draws, and how many draws were valid.
+
+    A draw is invalid (NaN) when it resamples no unit for the statistic, e.g. an empty subgroup.
+    """
+    valid = np.isfinite(boots)
+    lo, hi = np.percentile(boots[valid], [2.5, 97.5]) if valid.any() else (np.nan, np.nan)
+    return {"estimate": round(point, 4), "ci_low": round(float(lo), 4), "ci_high": round(float(hi), 4),
+            "valid_draws": int(valid.sum())}
 
 
 # ---------- hypothesis tables ----------
@@ -136,12 +154,18 @@ def h1_table(d: pd.DataFrame, run: str, n_boot: int) -> list[dict]:
     return rows
 
 
-def _standardized_difference(boot, x, contested, strata):
+H2_MIN_STRATUM_PAIRS = 10
+
+
+def _standardized_difference(boot, x, contested, strata, min_pairs: int = H2_MIN_STRATUM_PAIRS):
     """Sum over strata of (contested - unanimous) mean flip, weighted by each stratum's share of contested pairs.
 
-    Only strata with both kinds of pair count. Returns (point, bootstrap draws, pairs used).
+    Only strata with both kinds of pair and at least `min_pairs` pairs count: a tiny stratum often loses one
+    kind in a bootstrap draw, which would invalidate the whole draw. Returns (point, bootstrap draws, pairs used).
     """
-    keep = [s for s in pd.unique(strata) if (contested & (strata == s)).any() and (~contested & (strata == s)).any()]
+    keep = [s for s in pd.unique(strata)
+            if (contested & (strata == s)).any() and (~contested & (strata == s)).any()
+            and (strata == s).sum() >= min_pairs]
     if not keep:
         return float("nan"), np.full(boot.W.shape[0], np.nan), 0
     count = {s: float((contested & (strata == s)).sum()) for s in keep}
@@ -196,12 +220,17 @@ def h3_table(d: pd.DataFrame, edits: pd.DataFrame, run: str, weights: dict, n_bo
     return rows
 
 
-def h4_table(d: pd.DataFrame, edits: pd.DataFrame, run: str, source: str, n_boot: int) -> list[dict]:
-    boot = Bootstrap(d.cluster, n_boot=n_boot)
+def h4_table(d: pd.DataFrame, edits: pd.DataFrame, run: str, source: str, n_boot: int,
+             stability: pd.DataFrame | None = None) -> list[dict]:
+    """`d` has a human reference (agreement); `stability` has every item with both orders scored (consistency,
+    edit flips). They are the same for HelpSteer2; on MT-Bench, all-tie comparisons are in `stability` only."""
+    s = d if stability is None else stability
+    boot, sboot = Bootstrap(d.cluster, n_boot=n_boot), Bootstrap(s.cluster, n_boot=n_boot)
     rows = []
-    for measure, values in (("agreement_single", d.agreement_single), ("agreement_balanced", d.agreement_balanced),
-                            ("position_consistency", 1 - d.position_flip)):
+    for measure, values in (("agreement_single", d.agreement_single), ("agreement_balanced", d.agreement_balanced)):
         rows.append({"run": run, "source": source, "measure": measure, "n": len(d), **summary(*boot.mean(values))})
+    rows.append({"run": run, "source": source, "measure": "position_consistency", "n": len(s),
+                 **summary(*sboot.mean(1 - s.position_flip))})
     if source == "mt_bench":
         for label, mask in (("n_ge_2", d.n_total >= 2), ("nonempty", ~d.has_empty_response)):
             rows.append({"run": run, "source": source, "measure": f"agreement_single_{label}",
@@ -210,13 +239,18 @@ def h4_table(d: pd.DataFrame, edits: pd.DataFrame, run: str, source: str, n_boot
             mask = (d.turn == turn).to_numpy()
             rows.append({"run": run, "source": source, "measure": f"agreement_single_turn{turn}", "n": int(mask.sum()),
                          **summary(*boot.mean(d.agreement_single, mask))})
+            smask = (s.turn == turn).to_numpy()
+            rows.append({"run": run, "source": source, "measure": f"position_consistency_turn{turn}",
+                         "n": int(smask.sum()), **summary(*sboot.mean(1 - s.position_flip, smask))})
     if len(edits):
-        e = edits.merge(d[["item_id", "cluster"]], on="item_id")
+        e = edits.merge(s[["item_id", "cluster"]], on="item_id")
         eboot = Bootstrap(e.cluster, n_boot=n_boot)
         for edit_id in sorted(e.edit_id.unique()):
             mask = (e.edit_id == edit_id).to_numpy()
-            rows.append({"run": run, "source": source, "measure": f"edit_flip_{edit_id}", "n": int(mask.sum()),
-                         **summary(*eboot.mean(e.edit_flip, mask))})
+            for col in ("edit_flip", "edit_flip_balanced"):
+                values = e[col]
+                rows.append({"run": run, "source": source, "measure": f"{col}_{edit_id}",
+                             "n": int((mask & values.notna()).sum()), **summary(*eboot.mean(values, mask))})
     return rows
 
 
@@ -250,14 +284,19 @@ def h4_seed_summary(frame: pd.DataFrame) -> pd.DataFrame:
     return grouped[grouped.n_seeds >= 2].round({"mean": 4, "sd": 4})
 
 
+def mt_bench_info(mt: pd.DataFrame) -> pd.DataFrame:
+    """Per comparison, including all-tie ones: question, turn, empty-response flag and number of human judgments."""
+    info = mt.drop_duplicates("comparison_id").set_index("comparison_id")[["question_id", "turn", "has_empty_response"]]
+    info["n_total"] = mt.groupby("comparison_id").size()
+    return info
+
+
 def mt_bench_reference(mt: pd.DataFrame) -> pd.DataFrame:
     """Per comparison: share of non-tie human votes for each model; all-tie comparisons drop out."""
     votes = mt[mt.winner != "tie"].groupby("comparison_id").winner.agg(
         share_2=lambda w: (w == "model_2").mean(), n="size")
     votes["share_1"] = 1 - votes.share_2
-    info = mt.drop_duplicates("comparison_id").set_index("comparison_id")[["question_id", "turn", "has_empty_response"]]
-    info["n_total"] = mt.groupby("comparison_id").size()
-    return votes.join(info)
+    return votes.join(mt_bench_info(mt))
 
 
 def analyze(run_paths: list[Path], *, pairs: pd.DataFrame, manifest: pd.DataFrame, ranking: pd.DataFrame,
@@ -278,15 +317,15 @@ def analyze(run_paths: list[Path], *, pairs: pd.DataFrame, manifest: pd.DataFram
                 raise ValueError("MT-Bench run given but the MT-Bench judgments file is missing")
             ref = mt_bench_reference(mt)
             _check_known(judgments.item_id, mt.comparison_id, run, "the MT-Bench judgments file")
-            total = len(d)
-            d = d[d.item_id.isin(ref.index)]
-            d = add_agreement(d, ref.share_1, ref.share_2).join(
-                ref[["question_id", "turn", "n_total", "has_empty_response"]], on="item_id")
-            d["cluster"] = d.question_id
+            stability = d.join(mt_bench_info(mt), on="item_id")
+            stability["cluster"] = stability.question_id
+            total = len(stability)
+            d = add_agreement(stability[stability.item_id.isin(ref.index)], ref.share_1, ref.share_2)
             tables["h4"].append({"run": run, "source": source, "measure": "directional_reference_coverage",
                                  "n": total, "estimate": round(len(d) / total, 4) if total else float("nan"),
                                  "ci_low": float("nan"), "ci_high": float("nan")})
         else:
+            stability = None
             _check_known(judgments.item_id, info.item_id, run, "the pairs file and split manifest")
             d = d.merge(info, on="item_id")
             d = add_agreement(d, info.set_index("item_id").vote_share_response_1,
@@ -300,7 +339,7 @@ def analyze(run_paths: list[Path], *, pairs: pd.DataFrame, manifest: pd.DataFram
         elif source == "h2":
             tables["h2"] += h2_table(d, run, n_boot)
         elif source in ("audit", "mt_bench"):
-            tables["h4"] += h4_table(d, edits, run, source, n_boot)
+            tables["h4"] += h4_table(d, edits, run, source, n_boot, stability)
         n = meta["judgments"]
         tables["cost"].append({
             "run": run, "source": source, "judgments": n, "skipped": meta["skipped"],
