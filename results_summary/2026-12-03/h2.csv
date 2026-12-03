@@ -1,0 +1,21 @@
+run,measure,n,estimate,ci_low,ci_high,valid_draws
+Qwen2.5-0.5B-Instruct / baseline_v1 / base,position_flip_contested,677,1.0,1.0,1.0,1000
+Qwen2.5-0.5B-Instruct / baseline_v1 / base,position_flip_unanimous,361,1.0,1.0,1.0,1000
+Qwen2.5-0.5B-Instruct / baseline_v1 / base,difference_contested_minus_unanimous,1038,0.0,0.0,0.0,1000
+Qwen2.5-0.5B-Instruct / baseline_v1 / base,difference_adjusted_by_margin_bin,1038,0.0,0.0,0.0,1000
+Qwen2.5-0.5B-Instruct / baseline_v1 / base,difference_adjusted_by_margin_bin_and_annotators,1029,0.0,0.0,0.0,1000
+Qwen2.5-14B-Instruct / baseline_v1 / base,position_flip_contested,677,0.2171,0.1863,0.25,1000
+Qwen2.5-14B-Instruct / baseline_v1 / base,position_flip_unanimous,361,0.1634,0.1227,0.2039,1000
+Qwen2.5-14B-Instruct / baseline_v1 / base,difference_contested_minus_unanimous,1038,0.0537,0.0047,0.1065,1000
+Qwen2.5-14B-Instruct / baseline_v1 / base,difference_adjusted_by_margin_bin,1038,0.0518,-0.0143,0.1171,1000
+Qwen2.5-14B-Instruct / baseline_v1 / base,difference_adjusted_by_margin_bin_and_annotators,1029,0.0856,0.0143,0.1501,1000
+Qwen2.5-1.5B-Instruct / baseline_v1 / base,position_flip_contested,677,0.6396,0.6035,0.676,1000
+Qwen2.5-1.5B-Instruct / baseline_v1 / base,position_flip_unanimous,361,0.6205,0.5735,0.6724,1000
+Qwen2.5-1.5B-Instruct / baseline_v1 / base,difference_contested_minus_unanimous,1038,0.0191,-0.0406,0.08,1000
+Qwen2.5-1.5B-Instruct / baseline_v1 / base,difference_adjusted_by_margin_bin,1038,0.0337,-0.0506,0.1087,1000
+Qwen2.5-1.5B-Instruct / baseline_v1 / base,difference_adjusted_by_margin_bin_and_annotators,1029,0.0967,-0.0156,0.1985,1000
+Qwen2.5-7B-Instruct / baseline_v1 / base,position_flip_contested,677,0.2821,0.2489,0.3156,1000
+Qwen2.5-7B-Instruct / baseline_v1 / base,position_flip_unanimous,361,0.2382,0.1954,0.2812,1000
+Qwen2.5-7B-Instruct / baseline_v1 / base,difference_contested_minus_unanimous,1038,0.0439,-0.0093,0.0959,1000
+Qwen2.5-7B-Instruct / baseline_v1 / base,difference_adjusted_by_margin_bin,1038,0.0509,-0.0271,0.1154,1000
+Qwen2.5-7B-Instruct / baseline_v1 / base,difference_adjusted_by_margin_bin_and_annotators,1029,0.0636,-0.0291,0.1469,1000

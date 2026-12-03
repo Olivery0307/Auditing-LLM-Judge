@@ -1,0 +1,7 @@
+run,train_file,seed,train_examples,train_skipped_too_long,dev_examples,optimizer_steps,best_dev_accuracy,best_step,train_seconds,device
+lora/augmented_seed1,data/lora/train_augmented.jsonl,1,6000,0,400,375,0.6575,300,2625.1,cuda
+lora/augmented_seed2,data/lora/train_augmented.jsonl,2,6000,0,400,375,0.6325,300,2599.5,cuda
+lora/augmented_seed3,data/lora/train_augmented.jsonl,3,6000,0,400,375,0.6225,375,2604.3,cuda
+lora/plain_seed1,data/lora/train_plain.jsonl,1,6000,0,400,375,0.645,375,2623.7,cuda
+lora/plain_seed2,data/lora/train_plain.jsonl,2,6000,0,400,375,0.6575,375,2595.9,cuda
+lora/plain_seed3,data/lora/train_plain.jsonl,3,6000,0,400,375,0.6325,375,2586.7,cuda

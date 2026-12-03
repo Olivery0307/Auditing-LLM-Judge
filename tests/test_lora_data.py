@@ -2,7 +2,12 @@ import json
 
 import pandas as pd
 
-from judge_audit.lora_data import AUGMENT_EDITS, build_examples, select_training_pairs, training_label
+from judge_audit.lora_data import (
+    AUGMENT_EDITS,
+    build_examples,
+    select_training_pairs,
+    training_label,
+)
 
 
 def test_training_label_requires_majority_and_mean_to_agree():
@@ -43,7 +48,7 @@ def test_conditions_share_pairs_labels_and_size():
     assert [(e["pair_id"], e["order"], e["answer"]) for e in plain] == [(e["pair_id"], e["order"], e["answer"]) for e in aug]
     edited = [e for e in aug if e["edit_id"] != "none"]
     assert 0 < len(edited) < len(aug)
-    assert set(e["edit_id"] for e in edited).issubset(set(AUGMENT_EDITS))
+    assert {e["edit_id"] for e in edited}.issubset(set(AUGMENT_EDITS))
     assert "lengthen_filler" not in AUGMENT_EDITS
     assert all(e["edit_id"] == "none" for e in plain)
     # the answer letter follows the order: label 2 shown second is "B", shown first is "A"
