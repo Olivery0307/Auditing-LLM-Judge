@@ -36,7 +36,7 @@ Data preparation, partitions and file formats are in [DATA.md](DATA.md). How to 
 | 9 | Prompt wording | `baseline_v1` and `rubric_v1` (rubric: HelpSteer attributes in order; tells the judge to ignore order, length and formatting) | Any wording change gets a new prompt ID. Pick or refine on `development` only | `prompts.py` |
 | 10 | Multi-turn prompts | Show the full conversation as a transcript; the judged responses answer the last user turn | 29% of prompts are multi-turn. Report them separately as a check | `prompts.py` |
 | 11 | Long inputs | No truncation; skip and log inputs over 8,192 tokens | Pilot maximum was 2,370 tokens; longest pair is about 14,400 characters | `judge --max-input-tokens` |
-| 12 | Repeat no-op | Not run | **Settled.** Deterministic token scoring makes exact repeats uninformative; `neutral_whitespace` is the no-op | — |
+| 12 | Repeat no-op | **Replay** (added 2026-12-02): rerun the unedited H1–H3 inputs for 1.5B, 7B and 14B with only the batch size changed (8, 4, 2 instead of 16, 8, 4), and count verdict changes | **Default.** Scoring is deterministic only for an identical batch arrangement: in bf16, other neighbours and padding can shift probabilities and flip a near-50/50 pair. The replay flip rate is the noise floor for every edit flip, including `neutral_whitespace` (4.3–10.9% flips in the 2026-11-30 run). A replay may change nothing but the batch size; `replay` checks model, revision, dtype and prompt | `run_all.sh replay`, `judge_audit.replay` |
 | 13 | Seeds | Not used for judging | `evaluation_seeds` in the example config only matter for sampling-based judging | — |
 
 ## Edits
