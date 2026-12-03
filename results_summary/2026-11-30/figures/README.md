@@ -24,7 +24,7 @@ Hypotheses are quoted from the proposal (`IMPLEMENTATION_PLAN.md` summarizes the
 | File | Shows | Verdict |
 |---|---|---|
 | `h3_size_consistency_agreement` | Consistency 37 → 67 → 76%; agreement 54 → 64 → 65% (1.5B → 7B → 14B) | **First half supported** |
-| `h3_sensitivity_vs_size` | One panel per edit type with size on the x-axis; content removal shown separately as the positive control | **Second half mixed.** Length (filler) flips plateau after 7B (24 → 13 → 13%), as predicted. Formatting flips fall steadily (bullets 15 → 12 → 8%), which contradicts H3. Filler edits are exploratory |
+| `h3_sensitivity_vs_size` | One panel per edit type with size on the x-axis, with the whitespace no-op drawn as a dashed floor in each panel; labels give the flip rate and the points above the floor. Content removal is an exploratory truncation test | **Second half supported once the no-op floor is subtracted.** Raw formatting flips fall (bullets 15 → 12 → 8%), but the no-op falls just as fast (11 → 7 → 4%). Above it, formatting flips stay flat at 2–5 pp (bullets +4, +5, +4; Markdown +2, +3, +2) and filler drops after 1.5B (+14 → +6 → +8). What falls with size is general jitter, not formatting sensitivity. Pooled-rate differences; the replay run will show how much of the floor is GPU noise |
 | `h3_edit_shift_by_size` | Supplementary: signed change in P(edited response wins) | Bigger judges penalise removed content most |
 | `h3_prefers_first` | Supplementary: which slot each size favours | 1.5B favours the second slot (31%), 14B the first (58%). 50% means no net slot preference, not no position bias: 7B picks first 49% of the time yet flips a third of its verdicts |
 
@@ -34,8 +34,8 @@ Caveat: with 0.5B degenerate, the size trend rests on three sizes, which the pla
 
 | File | Shows | Verdict |
 |---|---|---|
-| `h4_consistency_vs_agreement_gain` | **Main H4 figure.** Change from the base judge in consistency vs. agreement for each mitigation | **Supported for LoRA**: +32 to +35 pp consistency vs. +10 to +13 pp agreement. The rubric prompt lowers both (consistency −3 pp on audit, −11 pp on MT-Bench). Order balancing adds +5 to +8 pp agreement, and its consistency is fixed by construction. Gains are shown without error bars; the CIs are on the absolute levels in `h4_overview_2x2` |
-| `h4_edit_flips_ablation` | Plain vs. augmented LoRA flip rate per edit type on audit pairs | **Mixed**: augmentation cuts Markdown-stripping flips (15 → 9%) but not bullet flips (11 → 13.5%) |
+| `h4_consistency_vs_agreement_gain` | **Main H4 figure.** Change from the base judge in consistency vs. agreement for each mitigation | **Supported for LoRA only**: +32 to +35 pp consistency vs. +10 to +13 pp agreement. Not for prompting: the rubric prompt lowers both (consistency −3 pp on audit, −11 pp on MT-Bench). Order balancing adds +5 to +8 pp agreement, and its consistency is fixed by construction. Gains are shown without error bars; the CIs are on the absolute levels in `h4_overview_2x2` |
+| `h4_edit_flips_ablation` | Plain vs. augmented LoRA flip rate per edit type on audit pairs, with each setup's whitespace no-op rate as a dotted floor | **Not supported (mixed)**: augmented vs. plain cuts Markdown flips (15 → 9%) but not bullet flips (11 → 13.5%). LoRA halves the no-op floor (11.5 → 6%) but barely lowers formatting flips, so above the floor neither LoRA beats the base judge (Markdown +0.1 base, +8.9 plain, +2.9 augmented; bullets +3.1, +5.3, +7.4 pp). LoRA makes the judge steadier overall, not specifically less sensitive to formatting |
 | `h4_overview_2x2`, `h4_position_consistency`, `h4_agreement` | Absolute levels behind the gains | — |
 | `h4_agreement_single_vs_balanced` | Agreement in one order vs. averaged over both orders | One-order LoRA beats order-balancing the base judge on audit pairs and matches it on MT-Bench |
 | `h4_edit_flips_all_setups` | The ablation chart with the rubric prompt added | The rubric prompt lowers most edit flips (bullets 15 → 9%, filler 21 → 16%) while lowering consistency: a trade-off, not a fix |
@@ -45,7 +45,7 @@ Caveat: with 0.5B degenerate, the size trend rests on three sizes, which the pla
 | File | Shows |
 |---|---|
 | `exploratory_mt_bench_agreement_by_turn` | **Agreement** by MT-Bench turn. The base judge falls on turn 2 (68 → 57%); LoRA doesn't. This is not the stability-by-turn question; see below |
-| `cost_per_1000_judgments` | **Estimated** dollars per 1,000 verdicts by size and by setup: measured seconds per judgment (after model loading) × an assumed $2.20 per A100-hour. Order balancing counts as two judgments per verdict. Not actual spend: excludes model loading, LoRA training and idle VM time |
+| `cost_per_1000_judgments` | **Estimated** dollars per 1,000 verdicts by size and by setup: measured seconds per judgment (after model loading) × an assumed $2.20 per A100-hour. Order balancing counts as two judgments per verdict. Judging alone is about $4.25 for 130,440 judgments. The whole run, including model loading, LoRA training (2,587–2,625 s per seed) and idle VM time, is about 9.3 VM-hours ≈ $23 at the same price (from the run's metadata, via an outside review; to be confirmed with `judge_audit.manifest`). Neither is a billing export |
 
 ## Figures added after this run
 

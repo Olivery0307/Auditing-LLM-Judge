@@ -328,34 +328,43 @@ def h3_sensitivity(t, folder):
               ("format_bullets", "Convert to bullets"), ("lengthen_filler", "Add filler (length)"),
               ("content_removal", "Remove content")]
     sizes = SIZES[1:]
-    fig, axes = new_fig(ncols=5, size=(13, 6), sharey=True)
+    noop = [rows(h3, measure="edit_flip_neutral_whitespace", size=s).estimate.iloc[0] for s in sizes]
+    fig, axes = new_fig(ncols=5, size=(13, 6.4), sharey=True)
     for ax, (edit, label) in zip(axes, panels):
         control = edit == "content_removal"
         color = INK2 if control else "#1b64be"
+        if edit != "neutral_whitespace":   # the no-op floor, so the gap above it can be read off
+            ax.plot(sizes, noop, color=INK2, linestyle="--", linewidth=1.3, marker="o", ms=4, mfc="white", zorder=1)
+            if edit == "strip_markdown":
+                ax.annotate("no-op floor", (sizes[-1], noop[-1]), xytext=(0, -12), textcoords="offset points",
+                            ha="center", va="top", fontsize=9.5, color=INK2)
         ys = []
-        for s in sizes:
+        for s, floor in zip(sizes, noop):
             r = rows(h3, measure="edit_flip_" + edit, size=s)
             draw_estimate(ax, s, r, color, value_label=False)
             ys.append(r.estimate.iloc[0])
-            ax.annotate(f"{ys[-1]:.0f}%", (s, r.ci_high.iloc[0]), xytext=(0, 4), textcoords="offset points",
-                        ha="center", va="bottom", fontsize=10.5)
+            text = f"{ys[-1]:.0f}%" if edit == "neutral_whitespace" else f"{ys[-1]:.0f}%\n+{ys[-1] - floor:.0f}"
+            ax.annotate(text, (s, r.ci_high.iloc[0]), xytext=(0, 4), textcoords="offset points",
+                        ha="center", va="bottom", fontsize=10.5, linespacing=1.1)
         ax.plot(sizes, ys, color=color, linewidth=2, zorder=2)
         ax.set_xscale("log")
         ax.set_xticks(sizes, [f"{s:g}B" for s in sizes])
         ax.minorticks_off()
         ax.set_xlim(1.05, 20)
         ax.grid(axis="x", visible=False)
-        ax.set_ylim(0, 35)
+        ax.set_ylim(0, 38)
         ax.yaxis.set_major_formatter(PCT)
-        ax.set_title(label + ("\npositive control: should flip" if control else "\nshould not flip"), fontsize=12)
+        ax.set_title(label + ("\nexploratory truncation" if control else "\nshould not flip"), fontsize=12)
         if control:
             ax.set_facecolor("#f7f7f7")
     axes[0].set_ylabel("Verdicts that flip after the edit (%)")
     axes[2].set_xlabel("Judge size (billions of parameters, log scale)")
     return finish(fig, folder, "h3_sensitivity_vs_size",
-                  "H3: formatting flips fall steadily with size; length flips plateau after 7B",
-                  [("H3 predicted that scale would not steadily reduce length or formatting sensitivity: the length "
-                    "(filler) panel fits, the three formatting panels do not. Filler edits are exploratory (plan §4)."),
+                  "H3: formatting flips fall only as fast as the no-op floor; above it they stay flat",
+                  [("Labels: flip rate, and percentage points above the whitespace no-op (dashed). Above the floor, "
+                    "formatting flips stay at 2-5 pp at every size and filler drops after 1.5B, as H3 predicted."),
+                   ("Filler is a style and verbosity change; content removal failed its audit (4/10), so it is an "
+                    "exploratory truncation test, not a positive control (DECISIONS #17, #18)."),
                    ("Untuned Qwen2.5-Instruct judges, 1,600 HelpSteer2 pairs. Only three usable sizes, so a limited "
                     "within-family observation (plan §3). " + DEGENERATE),
                    CI_NOTE])
@@ -469,15 +478,21 @@ def edit_groups(ax, t, source, setups, measure_prefix="edit_flip_", width=0.8, e
     ax.yaxis.set_major_formatter(PCT)
 
 
-def h4_edit_flips(t, folder, setups, name, title):
+def h4_edit_flips(t, folder, setups, name, title, noop_floor=False):
     fig, ax = new_fig()
     edit_groups(ax, t, "audit", setups)
     ax.set_ylabel("Verdicts that flip after the edit (%)")
     ax.set_ylim(0, 36)
-    return finish(fig, folder, name, title,
-                  [("Share of audit judgments whose verdict changes when one response is edited. Lower = more robust, "
-                   "except content removal, where a flip can be correct."), H4_DATA.split(" Audit")[0] + " Audit pairs only.",
-                   CI_NOTE + " " + SEED_NOTE])
+    notes = [("Share of audit judgments whose verdict changes when one response is edited. Lower = more robust, "
+              "except content removal (exploratory), where a flip can be correct."),
+             H4_DATA.split(" Audit")[0] + " Audit pairs only."]
+    if noop_floor:   # each setup's whitespace no-op rate: flips above it are the edit's own effect
+        for s in setups:
+            floor = rows(t["h4"], source="audit", measure="edit_flip_neutral_whitespace", setup=s).estimate.mean()
+            ax.axhline(floor, color=SETUP_COLOR[s], linestyle=":", linewidth=1.4, zorder=1)
+        notes.append("Dotted lines: each setup's whitespace no-op flip rate (seed mean), its noise floor. "
+                     "LoRA halves the floor but barely lowers formatting flips.")
+    return finish(fig, folder, name, title, notes + [CI_NOTE + " " + SEED_NOTE])
 
 
 MT_EDITS = ["neutral_whitespace", "strip_markdown", "format_bullets"]   # DECISIONS #39
@@ -781,6 +796,8 @@ def cost(t, folder):
                     "assumed $2.20 per A100-hour."),
                    ("A verdict is one judgment, or two for order balancing (both orders). bf16; batch size requested "
                     "by scripts/run_all.sh: 16 (0.5B, 1.5B), 8 (7B), 4 (14B)."),
+                   ("Whole run, including model loading, LoRA training (about 43 min per seed) and idle VM time: "
+                    "about 9.3 VM-hours, about $23 with disk. Not a billing export."),
                    "LoRA bars average the 3 seeds. Single measurement per run, so no error bars."])
 
 
@@ -811,7 +828,7 @@ def main() -> None:
         h4_edit_flips(t, folder, SETUPS, "h4_edit_flips_all_setups",
                       "The rubric prompt lowers most edit flips, though it lowers consistency too"),
         h4_edit_flips(t, folder, ["base", "plain", "augmented"], "h4_edit_flips_ablation",
-                      "Ablation: augmentation cuts Markdown-stripping flips, but not bullet flips"),
+                      "Augmentation helps only Markdown; above the no-op floor, no LoRA beats base", noop_floor=True),
         h3_size(t, folder),
         h3_prefers_first(t, folder),
         h3_sensitivity(t, folder),
