@@ -47,6 +47,17 @@ Caveat: with 0.5B degenerate, the size trend rests on three sizes, which the pla
 | `exploratory_mt_bench_agreement_by_turn` | **Agreement** by MT-Bench turn. The base judge falls on turn 2 (68 → 57%); LoRA doesn't. This is not the stability-by-turn question; see below |
 | `cost_per_1000_judgments` | **Estimated** dollars per 1,000 verdicts by size and by setup: measured seconds per judgment (after model loading) × an assumed $2.20 per A100-hour. Order balancing counts as two judgments per verdict. Not actual spend: excludes model loading, LoRA training and idle VM time |
 
+## Figures added after this run
+
+`plot_results.py` also draws these once the tables have the rows; until then it skips them. They need the analysis rerun on the saved judgments (and, for the last two, the `mt_edits` and `replay` GPU stages of `run_all.sh`).
+
+| File | Shows | Needs |
+|---|---|---|
+| `exploratory_mt_bench_consistency_by_turn` | Position consistency by MT-Bench turn, all comparisons including all-tie ones | `position_consistency_turn1/2` in `h4.csv` |
+| `h4_edit_flips_order_balancing` | Edit flips in one order vs. for the order-balanced verdict, base judge and rubric prompt | `edit_flip_balanced_*` in `h4.csv` |
+| `h4_edit_flips_mt_bench` | H4 transfer: whitespace, Markdown and bullet edit flips on MT-Bench, base vs. plain vs. augmented LoRA | MT-Bench `edit_flip_*` in `h4.csv` (`run_all.sh mt_edits`) |
+| `replay_noise_floor` | Verdict changes when identical inputs are judged again at another batch size, next to whitespace flips | `replay.csv` (`run_all.sh replay`) |
+
 ## What this run cannot show yet
 
 1. **H4 transfer to MT-Bench.** MT-Bench was judged only in both orders, without edits, so there are no MT-Bench edit-flip rates. The plan calls augmented vs. plain LoRA on MT-Bench "the decisive H4 test". This needs a new GPU run with edited MT-Bench items.
