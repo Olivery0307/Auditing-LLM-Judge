@@ -247,7 +247,7 @@ def h4_table(d: pd.DataFrame, edits: pd.DataFrame, run: str, source: str, n_boot
         eboot = Bootstrap(e.cluster, n_boot=n_boot)
         for edit_id in sorted(e.edit_id.unique()):
             mask = (e.edit_id == edit_id).to_numpy()
-            for col in ("edit_flip", "edit_flip_balanced"):
+            for col in ("edit_flip", "edit_flip_balanced", "shift_to_edited"):
                 values = e[col]
                 rows.append({"run": run, "source": source, "measure": f"{col}_{edit_id}",
                              "n": int((mask & values.notna()).sum()), **summary(*eboot.mean(values, mask))})
