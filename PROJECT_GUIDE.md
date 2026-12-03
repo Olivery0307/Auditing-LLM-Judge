@@ -119,7 +119,9 @@ Pairs that share a normalized prompt stay in one partition. The split manifest a
 - Local Ollama 50-pair development check: 100/100 A/B judgments scored, zero skips, 19/50 position flips, 66.5 seconds, max 2,450 input tokens (packaged `qwen3.5:4b`).
 - Full A100 run (2026-11-30, code commit `3687e7d`): 0.5B pilot, H1–H3 with four sizes, H2 overlap sample, untuned H4 (baseline and rubric prompts), and plain and augmented LoRA with 3 seeds each. Results: `results_summary/2026-11-30/`.
 - Two-reviewer edit audit (2026-12-01): formatting edits accepted 10/10 each; content removal 4/10, reported as a limitation (`DECISIONS.md` items 18 and 19).
-- Slide figures for the run: `scripts/plot_results.py` → `results_summary/2026-11-30/figures/`.
+- A100 run (2026-12-03, code commit `2547565`): H1–H3 rerun for 1.5B, 7B and 14B (all 27,630 verdicts identical to 2026-11-30), batch-size replay, MT-Bench edit audit (20/20 accepted by both reviewers) and MT-Bench edits judged by the untuned 1.5B judge with both prompts and by the six LoRA adapters. Results: `results_summary/2026-12-03/` (`DECISIONS.md` items 12 and 39, and "GPU run of 2026-12-03").
+- Slide figures: `scripts/plot_results.py` → `results_summary/2026-11-30/figures/` and `results_summary/2026-12-03/figures/`.
+- Text-free run manifests (input and output hashes, compute, LoRA training): `results_summary/*/manifest/`.
 - Unit test suite passes: 68 tests.
 - Local data rebuilt successfully on 2026-11-28:
   - 9,125 HelpSteer2 pairs.
@@ -130,13 +132,13 @@ Pairs that share a normalized prompt stay in one partition. The split manifest a
 ### Not completed or not validated
 
 - The vLLM backend has not been tested.
-- The per-item judgments and LoRA training records of the 2026-11-30 run are git-ignored, so a fresh clone can't regenerate its tables; a local copy was used to regenerate them on 2026-12-02 (`DECISIONS.md`, "Reanalysis"). The LoRA adapters are not in the repo.
-- Not yet measured: MT-Bench edit flips (H4 transfer) and the replay noise floor (`results_summary/2026-11-30/figures/README.md`, "What this run cannot show yet").
+- The per-item judgments (`results/`) and LoRA adapters (`results/lora/`, with `SHA256SUMS.txt`) are git-ignored, so a fresh clone can't regenerate the tables. They are kept outside git; the committed manifests record their hashes.
+- Not computed: paired model-vs-model differences and a trend test across sizes (`DECISIONS.md` items 22 and 25).
 - Multiple-testing policy is still open (`DECISIONS.md` item 27).
 
 ### Immediate next step
 
-The 2026-11-30 judgments were reanalysed on CPU with the current code (corrected H2, MT-Bench consistency on all comparisons, per-turn consistency, balanced edit flips, paired CIs), so those inferences need no GPU rerun. Two GPU stages remain: `replay` (batch-size noise floor) and `mt_edits` (H4 transfer to MT-Bench), which first needs the MT-Bench edit review sheets completed by two reviewers and the six 2026-11-30 LoRA adapters. Copy both completed development sheets from `reports/edit_audit_30/` to the VM (they pass `review_gate`). Use a fresh `RUN_ROOT` and follow the staged commands in `README.md`.
+No GPU work remains. Report from `results_summary/2026-12-03/` (it carries every table and figure; see its `figures/README.md`). Share `results/` and `results/lora/` with the team outside git, then delete the VM and its disk.
 
 ## 6. Tracked files
 
@@ -232,6 +234,7 @@ These files are intentionally ignored by Git because they contain downloaded dat
 | `data/lora/` | Generated plain/augmented LoRA JSONL; `lora_data --check` verifies them against frozen inputs. |
 | `RUN_ROOT/` | New run's judgments, adapters, approvals, revision pins, timing, preflight report, analysis, and logs. |
 | `results_summary/2026-11-30/` | Aggregate tables and figures from the 2026-11-30 GPU run, regenerated with the current analysis on 2026-12-02; the raw judgments stay in the git-ignored `results/`. |
+| `results_summary/2026-12-03/` | The final tables and figures: 2026-11-30 judgments plus the 2026-12-03 MT-Bench edit and replay runs (`results/rerun_20261202/`, git-ignored). |
 
 ## 8. Local commands
 

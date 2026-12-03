@@ -49,11 +49,11 @@ Caveat: with 0.5B degenerate, the size trend rests on three sizes, which the pla
 | `exploratory_mt_bench_agreement_by_turn` | **Agreement** by MT-Bench turn. The base judge falls on turn 2 (68 → 57%); LoRA doesn't |
 | `exploratory_mt_bench_consistency_by_turn` | **Position consistency** by MT-Bench turn, all 1,814 comparisons. Every setup is less stable on turn 2: base 53 → 21%, rubric 43 → 11%, plain LoRA 76 → 64%, augmented LoRA 72 → 65% (seed means). LoRA narrows the gap but does not close it |
 | `h4_edit_flips_order_balancing` | Edit flips of the single-order verdict vs. the order-balanced verdict, base judge and rubric prompt, audit pairs | **Order balancing does not reduce edit sensitivity.** For the base judge (single-order vs. balanced) the balanced verdict flips about as often after whitespace (12 vs 11%) and Markdown edits (12 vs 13%), and more after bullets (15 vs 19%), filler (21 vs 27%) and content removal (22 vs 27%). These are unpaired estimates; the paired single − balanced difference is not computed. Averaging both orders pulls inconsistent pairs toward 50%, where a small edit tips the verdict |
-| `cost_per_1000_judgments` | **Estimated** dollars per 1,000 verdicts by size and by setup: measured seconds per judgment (after model loading) × an assumed $2.20 per A100-hour. Order balancing counts as two judgments per verdict. Judging alone is about $4.25 for 130,440 judgments. The whole run, including model loading, LoRA training (2,587–2,625 s per seed) and idle VM time, is about 9.3 VM-hours ≈ $23 at the same price (from the run's metadata, via an outside review; to be confirmed with `judge_audit.manifest`). Neither is a billing export |
+| `cost_per_1000_judgments` | **Estimated** dollars per 1,000 verdicts by size and by setup: measured seconds per judgment (after model loading) × an assumed $2.20 per A100-hour. Order balancing counts as two judgments per verdict. Judging alone is about $4.25 for 130,440 judgments. The whole run, including model loading, LoRA training (2,587–2,625 s per seed) and idle VM time, is about 9.3 VM-hours ≈ $23 at the same price (`../manifest/` confirms 1.94 GPU-hours of judging after model loading and 4.34 hours of LoRA training; loading and idle VM time are not recorded there). Neither is a billing export |
 
 ## Figures added after this run
 
-`plot_results.py` also draws these once the tables have the rows; until then it skips them. The first two are drawn (see above); the last two need the `mt_edits` and `replay` GPU stages of `run_all.sh`.
+`plot_results.py` also draws these once the tables have the rows; until then it skips them. The first two are drawn (see above); the last two were drawn from the 2026-12-03 run in `../../2026-12-03/figures/`.
 
 | File | Shows | Needs |
 |---|---|---|
@@ -62,10 +62,10 @@ Caveat: with 0.5B degenerate, the size trend rests on three sizes, which the pla
 | `h4_edit_flips_mt_bench` | H4 transfer: whitespace, Markdown and bullet edit flips on MT-Bench, base vs. plain vs. augmented LoRA | MT-Bench `edit_flip_*` in `h4.csv` (`run_all.sh mt_edits`) |
 | `replay_noise_floor` | Verdict changes when identical inputs are judged again at another batch size, next to whitespace flips | `replay.csv` (`run_all.sh replay`) |
 
-## What this run cannot show yet
+## What this run could not show
 
-1. **H4 transfer to MT-Bench.** MT-Bench was judged only in both orders, without edits, so there are no MT-Bench edit-flip rates. The plan calls augmented vs. plain LoRA on MT-Bench "the decisive H4 test". This needs a new GPU run with edited MT-Bench items.
-2. **The replay noise floor.** How much of the whitespace no-op flip rate is bf16 batch noise rather than a response to the edit needs the `replay` GPU stage.
+1. **H4 transfer to MT-Bench.** This run judged MT-Bench without edits. The 2026-12-03 run added them; see `../../2026-12-03/figures/README.md`.
+2. **The replay noise floor.** Also measured on 2026-12-03 (same README).
 
 Resolved on 2026-12-02 without new GPU work: turn-2 vs. turn-1 stability (`exploratory_mt_bench_consistency_by_turn`) and paired CIs for H4 differences (`../paired.csv`, `../paired_seeds.csv`).
 
