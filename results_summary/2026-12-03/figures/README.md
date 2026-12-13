@@ -4,7 +4,9 @@ Made by `uv run --with matplotlib python scripts/plot_results.py results_summary
 
 **What the folder combines.** H1–H3, H2 and audit-pair H4 come from the 2026-11-30 judgments. MT-Bench comes from the 2026-12-03 `*_mt_edits` runs, which judge the unedited items again plus the edited ones; their unedited metrics equal the 2026-11-30 values to four decimals. The replay comes from the 2026-12-03 run (DECISIONS #12, #39 and "GPU run of 2026-12-03"). Run hashes and compute are in `../manifest/`.
 
-**Every figure that also exists in `../../2026-11-30/figures/` is byte-identical to it**, so the verdicts in [that README](../../2026-11-30/figures/README.md) apply unchanged. This file covers the two figures the 2026-12-03 run added and what they change.
+**Every figure that also exists in `../../2026-11-30/figures/` shows the same data**, so the verdicts in [that README](../../2026-11-30/figures/README.md) apply unchanged. Four of them add a dotted line at the best possible agreement (see below): `h3_size_consistency_agreement`, `h4_agreement`, `h4_overview_2x2` and `h4_agreement_single_vs_balanced`. The others are byte-identical. This file covers the two figures the 2026-12-03 run added and what they change.
+
+**Agreement ceiling and LoRA seeds.** [`../agreement_ceiling.md`](../agreement_ceiling.md) reads every agreement number against the best agreement a judge could reach on these votes (86% on HelpSteer2, 93% on MT-Bench comparisons with two or more votes) and lists the LoRA seeds. The four agreement figures draw that ceiling as a dotted line; `plot_results.py` reads it from `../agreement_ceiling.csv` (or from `agreement_ceiling` rows in `h3.csv`/`h4.csv` after a rerun).
 
 Error bars are 95% cluster-bootstrap CIs (1,000 draws; clusters are prompts or MT-Bench questions). LoRA conditions show one dot per training seed (n = 3) and a bar at the seed mean.
 

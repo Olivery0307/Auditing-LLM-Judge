@@ -9,6 +9,8 @@ Definitions (see DECISIONS.md):
   balanced edit flip  the order-balanced verdict changes when one response is edited
   shift to edited   change in the probability of the edited response winning
   soft agreement    share of human annotators who chose the judge's response
+  agreement ceiling the best soft agreement any judge could reach: the majority's vote share
+                    (1 on unanimous pairs, below 1 on split votes); chance is 0.5
   single-order      a standard judge: each order counts as its own verdict
   order-balanced    mitigation: average p(response 2) over both orders, then decide
 MT-Bench agreement uses comparisons with a directional human reference;
@@ -94,12 +96,17 @@ def edit_level(judgments: pd.DataFrame) -> pd.DataFrame:
 
 
 def add_agreement(frame: pd.DataFrame, share_1: pd.Series, share_2: pd.Series) -> pd.DataFrame:
-    """Soft agreement with humans; shares are indexed by item_id (non-tie human votes)."""
+    """Soft agreement with humans; shares are indexed by item_id (non-tie human votes).
+
+    `agreement_ceiling` is what a judge that always picks the majority's response would score on the item.
+    It depends only on the human votes, so it is the same for every judge scored on the same items.
+    """
     s1, s2 = frame.item_id.map(share_1).to_numpy(), frame.item_id.map(share_2).to_numpy()
     pick = lambda v: np.where(v == 2, s2, s1)
     out = frame.copy()
     out["agreement_single"] = (pick(out.verdict_12) + pick(out.verdict_21)) / 2
     out["agreement_balanced"] = pick(out.verdict_balanced)
+    out["agreement_ceiling"] = np.maximum(s1, s2)
     return out
 
 
@@ -207,6 +214,7 @@ def h3_table(d: pd.DataFrame, edits: pd.DataFrame, run: str, weights: dict, n_bo
     boot = Bootstrap(d.prompt_hash, n_boot=n_boot, unit_weights=w)
     rows = []
     for measure, values in (("agreement_single", d.agreement_single), ("agreement_balanced", d.agreement_balanced),
+                            ("agreement_ceiling", d.agreement_ceiling),
                             ("position_consistency", 1 - d.position_flip), ("prefers_first", d.prefers_first)):
         rows.append({"run": run, "measure": measure, "n": len(d), **summary(*boot.mean(values))})
     if len(edits):
@@ -227,14 +235,18 @@ def h4_table(d: pd.DataFrame, edits: pd.DataFrame, run: str, source: str, n_boot
     s = d if stability is None else stability
     boot, sboot = Bootstrap(d.cluster, n_boot=n_boot), Bootstrap(s.cluster, n_boot=n_boot)
     rows = []
-    for measure, values in (("agreement_single", d.agreement_single), ("agreement_balanced", d.agreement_balanced)):
+    for measure, values in (("agreement_single", d.agreement_single), ("agreement_balanced", d.agreement_balanced),
+                            ("agreement_ceiling", d.agreement_ceiling)):
         rows.append({"run": run, "source": source, "measure": measure, "n": len(d), **summary(*boot.mean(values))})
     rows.append({"run": run, "source": source, "measure": "position_consistency", "n": len(s),
                  **summary(*sboot.mean(1 - s.position_flip))})
     if source == "mt_bench":
+        # Most MT-Bench comparisons have one human vote, which caps at 1; the n >= 2 ceiling is the informative one.
         for label, mask in (("n_ge_2", d.n_total >= 2), ("nonempty", ~d.has_empty_response)):
-            rows.append({"run": run, "source": source, "measure": f"agreement_single_{label}",
-                         "n": int(mask.sum()), **summary(*boot.mean(d.agreement_single, mask))})
+            mask = mask.to_numpy()
+            for col in ("agreement_single", "agreement_ceiling"):
+                rows.append({"run": run, "source": source, "measure": f"{col}_{label}",
+                             "n": int(mask.sum()), **summary(*boot.mean(d[col], mask))})
         for turn in (1, 2):
             mask = (d.turn == turn).to_numpy()
             rows.append({"run": run, "source": source, "measure": f"agreement_single_turn{turn}", "n": int(mask.sum()),
