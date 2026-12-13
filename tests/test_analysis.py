@@ -51,6 +51,15 @@ def test_agreement_uses_vote_share_of_chosen_response():
     assert out.agreement_balanced[0] == pytest.approx(0.75)
 
 
+def test_agreement_ceiling_is_the_majority_vote_share():
+    # A judge that always picks the majority scores 1 on unanimous pairs and the majority share on split ones.
+    d = pd.DataFrame({"item_id": ["u", "s", "t"], "verdict_12": [1, 1, 1], "verdict_21": [1, 1, 1],
+                      "verdict_balanced": [1, 1, 1]})
+    out = add_agreement(d, pd.Series({"u": 0.0, "s": 2 / 3, "t": 0.5}), pd.Series({"u": 1.0, "s": 1 / 3, "t": 0.5}))
+    assert out.agreement_ceiling.tolist() == pytest.approx([1.0, 2 / 3, 0.5])
+    assert (out.agreement_single <= out.agreement_ceiling).all()
+
+
 def test_bootstrap_point_and_interval():
     x = np.r_[np.zeros(50), np.ones(50)]
     point, boots = Bootstrap(np.arange(100), n_boot=500).mean(x)
@@ -155,8 +164,9 @@ def test_mt_bench_stability_uses_every_comparison_and_agreement_only_directional
     stability = pd.DataFrame({"item_id": ["c", "t"], "position_flip": [0.0, 1.0], "turn": [1, 2],
                               "cluster": [1, 2]})
     d = stability[stability.item_id == "c"].assign(agreement_single=[0.8], agreement_balanced=[0.8],
-                                                    n_total=[3], has_empty_response=[False])
+                                                    agreement_ceiling=[1.0], n_total=[3], has_empty_response=[False])
     rows = {r["measure"]: r for r in h4_table(d, pd.DataFrame(), "run", "mt_bench", 50, stability)}
     assert rows["agreement_single"]["n"] == 1
+    assert rows["agreement_ceiling"]["estimate"] == 1.0 and rows["agreement_ceiling_n_ge_2"]["n"] == 1
     assert rows["position_consistency"]["n"] == 2 and rows["position_consistency"]["estimate"] == 0.5
     assert rows["position_consistency_turn2"]["n"] == 1 and rows["position_consistency_turn2"]["estimate"] == 0.0
