@@ -1,0 +1,6 @@
+test_set,items,source,measure,n,ceiling,ci_low,ci_high
+H1-H3 sample (pool-weighted),all,h1h3,agreement_ceiling,1600,0.8592,0.8496,0.8685
+HelpSteer2 test pairs (audit),all,audit,agreement_ceiling,412,0.8582,0.8427,0.874
+MT-Bench,all with a directional human vote,mt_bench,agreement_ceiling,1518,0.9595,0.952,0.9662
+MT-Bench,2 or more human votes,mt_bench,agreement_ceiling_n_ge_2,871,0.9295,0.9174,0.9403
+MT-Bench,no empty response,mt_bench,agreement_ceiling_nonempty,1510,0.9593,0.9518,0.9659
