@@ -47,6 +47,10 @@ AUG_EDITS = {"strip_markdown", "format_bullets"}  # the edits used in augmented 
 CI_NOTE = "Error bars: 95% cluster-bootstrap CI (1,000 draws)."
 SEED_NOTE = "LoRA: one dot per training seed (n = 3); horizontal bar = mean of seeds."
 DEGENERATE = "Qwen2.5-0.5B is omitted: it answers A on every judgment (DECISIONS #4)."
+CEILING_NOTE = ("Dotted line: best possible agreement on these votes, scored by a judge that always picks the majority's "
+                "answer (100% on unanimous pairs, less on split votes).")
+MT_CEILING_NOTE = ("MT-Bench's ceiling is high because 647 of 1,518 comparisons have one human vote, which caps at 100%; "
+                   "with two or more votes it is 93%.")
 H4_DATA = "Judge: Qwen2.5-1.5B-Instruct. Audit = held-out HelpSteer2 audit pairs; MT-Bench = never used for training or tuning."
 
 plt.rcParams.update({
@@ -94,6 +98,11 @@ def load(folder: Path) -> dict[str, pd.DataFrame]:
         for col in ("estimate", "ci_low", "ci_high"):
             if col in t:
                 t[col] = t[col] * 100
+    ceiling = folder / "agreement_ceiling.csv"
+    if ceiling.exists():   # written next to the tables; later analysis runs also put these rows in h3/h4.csv
+        c = pd.read_csv(ceiling)
+        tables["ceiling"] = dict(zip(c[c.measure == "agreement_ceiling"].source,
+                                     c[c.measure == "agreement_ceiling"].ceiling * 100))
     replay = folder / "replay.csv"
     if replay.exists():   # written by `run_all.sh analysis` when replay runs exist
         r = pd.read_csv(replay)
@@ -107,6 +116,22 @@ def load(folder: Path) -> dict[str, pd.DataFrame]:
 def has(t: pd.DataFrame, prefix: str, **match) -> bool:
     """Whether any row's measure starts with `prefix` (and matches the other columns): new measures may be absent."""
     return bool(rows(t, **match).measure.str.startswith(prefix).any())
+
+
+def ceiling_value(t: dict, source: str) -> float | None:
+    """Best possible agreement (%) for a source ("h1h3", "audit", "mt_bench"), or None when not computed."""
+    table = t["h3"] if source == "h1h3" else rows(t["h4"], source=source)
+    r = table[table.measure == "agreement_ceiling"]
+    if len(r):
+        return float(r.estimate.iloc[0])
+    return t.get("ceiling", {}).get(source)
+
+
+def draw_ceiling(ax, value, x):
+    """Dotted line at the best possible agreement, labelled just below its right end."""
+    ax.axhline(value, color=INK2, linestyle=":", linewidth=1.5, zorder=1)
+    ax.annotate(f"best possible ({value:.0f}%)", (x, value), xytext=(0, -4), textcoords="offset points",
+                ha="right", va="top", fontsize=10, color=INK2)
 
 
 def rows(t: pd.DataFrame, **match) -> pd.DataFrame:
@@ -164,9 +189,12 @@ def new_fig(ncols=1, nrows=1, size=(11, 6.2), **kw):
     return plt.subplots(nrows, ncols, figsize=size, layout="constrained", **kw)
 
 
-def setup_axis(ax, ylabel, ylim=(0, 100), chance=False):
+def setup_axis(ax, ylabel, ylim=(0, 100), chance=False, ceiling=None):
     ax.set_xticks(range(len(SETUPS)), [SETUP_LABEL[s] for s in SETUPS])
     ax.set_xlim(-0.5, len(SETUPS) - 0.3)
+    if ceiling is not None:
+        ylim = (ylim[0], min(100, max(ylim[1], ceiling + 4)))
+        draw_ceiling(ax, ceiling, len(SETUPS) - 0.35)
     ax.set_ylim(*ylim)
     ax.set_ylabel(ylabel)
     ax.yaxis.set_major_formatter(PCT)
@@ -180,15 +208,29 @@ def setup_axis(ax, ylabel, ylim=(0, 100), chance=False):
 # ---------------------------------------------------------------- H4: main comparison
 
 
-def h4_metric(t, folder, measure, ylabel, name, title, *, chance=False, ylim=(0, 100)):
+def h4_metric(t, folder, measure, ylabel, name, title, *, chance=False, ylim=(0, 100), ceiling=False):
     h4 = t["h4"]
     fig, axes = new_fig(ncols=2, sharey=True)
+    ceilings = {source: ceiling_value(t, source) if ceiling else None for source in ("audit", "mt_bench")}
+    ylim = max_ylim(ylim, ceilings.values())
     for ax, source, panel in zip(axes, ("audit", "mt_bench"), ("Audit pairs (HelpSteer2)", "MT-Bench (held out)")):
         for i, s in enumerate(SETUPS):
             draw_estimate(ax, i, rows(h4, source=source, measure=measure, setup=s), SETUP_COLOR[s])
-        setup_axis(ax, ylabel if ax is axes[0] else "", ylim, chance)
+        setup_axis(ax, ylabel if ax is axes[0] else "", ylim, chance, ceilings[source])
         ax.set_title(panel)
-    return finish(fig, folder, name, title, [H4_DATA, CI_NOTE + " " + SEED_NOTE])
+    return finish(fig, folder, name, title, [H4_DATA, CI_NOTE + " " + SEED_NOTE] + ceiling_notes(ceilings))
+
+
+def max_ylim(ylim, ceilings):
+    """Shared y-range tall enough for every panel's ceiling line and its label."""
+    found = [c for c in ceilings if c is not None]
+    return (ylim[0], min(100, max([ylim[1]] + [c + 4 for c in found])))
+
+
+def ceiling_notes(ceilings: dict) -> list[str]:
+    if all(c is None for c in ceilings.values()):
+        return []
+    return [CEILING_NOTE] + ([MT_CEILING_NOTE] if ceilings.get("mt_bench") is not None else [])
 
 
 def h4_overview(t, folder):
@@ -196,25 +238,30 @@ def h4_overview(t, folder):
     fig, axes = new_fig(ncols=2, nrows=2, size=(11, 7.6), sharey="row")
     spec = [("position_consistency", "Position consistency (%)", (0, 100), False),
             ("agreement_single", "Agreement with humans (%)", (40, 85), True)]
+    ceilings = {source: ceiling_value(t, source) for source in ("audit", "mt_bench")}
     for row, (measure, ylabel, ylim, chance) in enumerate(spec):
+        if chance:
+            ylim = max_ylim(ylim, ceilings.values())
         for col, (source, panel) in enumerate((("audit", "Audit pairs"), ("mt_bench", "MT-Bench (held out)"))):
             ax = axes[row, col]
             for i, s in enumerate(SETUPS):
                 draw_estimate(ax, i, rows(h4, source=source, measure=measure, setup=s), SETUP_COLOR[s])
-            setup_axis(ax, ylabel if col == 0 else "", ylim, chance)
+            setup_axis(ax, ylabel if col == 0 else "", ylim, chance, ceilings[source] if chance else None)
             if row == 0:
                 ax.set_title(panel)
             else:
                 ax.set_xticks(range(len(SETUPS)), [SETUP_LABEL[s] for s in SETUPS])
     return finish(fig, folder, "h4_overview_2x2", "LoRA fine-tuning makes the 1.5B judge consistent and closer to humans",
                   [H4_DATA, "Agreement = single-order soft agreement (share of annotators who chose the judge's response). "
-                   + CI_NOTE, SEED_NOTE])
+                   + CI_NOTE, SEED_NOTE] + ceiling_notes(ceilings))
 
 
 def h4_single_vs_balanced(t, folder):
     """Order-balancing (judge both orders, average) is the inference-time baseline mitigation."""
     h4 = t["h4"]
     fig, axes = new_fig(ncols=2, sharey=True)
+    ceilings = {source: ceiling_value(t, source) for source in ("audit", "mt_bench")}
+    ylim = max_ylim((40, 85), ceilings.values())
     for ax, source, panel in zip(axes, ("audit", "mt_bench"), ("Audit pairs", "MT-Bench (held out)")):
         for i, s in enumerate(SETUPS):
             c = SETUP_COLOR[s]
@@ -222,7 +269,8 @@ def h4_single_vs_balanced(t, folder):
                           value_label=False, label="Single order" if i == 0 else None)
             draw_estimate(ax, i + 0.17, rows(h4, source=source, measure="agreement_balanced", setup=s), c, filled=False,
                           value_label=False, label="Order-balanced (both orders averaged)" if i == 0 else None)
-        setup_axis(ax, "Agreement with humans (%)" if ax is axes[0] else "", (40, 85), chance=True)
+        setup_axis(ax, "Agreement with humans (%)" if ax is axes[0] else "", ylim, chance=True,
+                   ceiling=ceilings[source])
         ax.set_title(panel)
     leg = axes[0].legend(loc="upper left")
     for h in leg.legend_handles:
@@ -230,7 +278,7 @@ def h4_single_vs_balanced(t, folder):
     return finish(fig, folder, "h4_agreement_single_vs_balanced",
                   "One-order LoRA judging beats order-balancing on audit pairs and matches it on MT-Bench",
                   ["Filled = one order per pair; hollow = verdicts averaged over both orders (twice the inference cost).",
-                   H4_DATA, CI_NOTE + " " + SEED_NOTE])
+                   H4_DATA, CI_NOTE + " " + SEED_NOTE] + ceiling_notes(ceilings))
 
 
 def h4_mt_bench_turns(t, folder):
@@ -596,7 +644,11 @@ def h3_size(t, folder):
     fig, axes = new_fig(ncols=2)
     spec = [("position_consistency", "Position consistency (%)", (-3, 100), False),
             ("agreement_single", "Agreement with humans (%)", (40, 75), True)]
+    best = ceiling_value(t, "h1h3")
     for ax, (measure, ylabel, ylim, chance) in zip(axes, spec):
+        if chance and best is not None:
+            ylim = (ylim[0], max(ylim[1], best + 4))
+            draw_ceiling(ax, best, 17)
         pts = []
         for s in SIZES:
             r = rows(h3, measure=measure, size=s)
@@ -620,7 +672,8 @@ def h3_size(t, folder):
     return finish(fig, folder, "h3_size_consistency_agreement", "Bigger judges are more consistent and agree more with humans",
                   [("Untuned Qwen2.5-Instruct judges, baseline prompt; 1,600 HelpSteer2 pairs (train + audit), "
                    "reweighted to the full pool."), "Hollow 0.5B marker: degenerate judge (always answers A); "
-                   "a floor, not evidence about size (DECISIONS #4). " + CI_NOTE])
+                   "a floor, not evidence about size (DECISIONS #4). " + CI_NOTE]
+                  + ([CEILING_NOTE] if best is not None else []))
 
 
 def h3_prefers_first(t, folder):
@@ -818,7 +871,7 @@ def main() -> None:
         h4_metric(t, folder, "position_consistency", "Position consistency (%)", "h4_position_consistency",
                   "LoRA nearly doubles position consistency; the rubric prompt lowers it"),
         h4_metric(t, folder, "agreement_single", "Agreement with humans (%)", "h4_agreement",
-                  "LoRA raises agreement with human annotators", chance=True, ylim=(40, 85)),
+                  "LoRA raises agreement with human annotators", chance=True, ylim=(40, 85), ceiling=True),
         h4_single_vs_balanced(t, folder),
         h4_mt_bench_turns(t, folder),
         exploratory_mt_bench_consistency_by_turn(t, folder),
