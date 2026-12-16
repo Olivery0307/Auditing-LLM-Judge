@@ -17,6 +17,23 @@ uv run python -m judge_audit.inspect_dataset --dataset nvidia/HelpSteer2 --data-
 
 `uv sync` uses Python 3.12 from `.python-version`, installs the default development group, and creates or updates `.venv` from the committed `uv.lock`.
 
+## Reproducing the report
+
+`uv run --with matplotlib python scripts/plot_results.py results_summary/2026-12-03` redraws the figures from the committed tables on a CPU (`h2_margin_overlap` also needs the prepared data). The report's figures are restyled versions of the files below, with the same data.
+
+| Report item | File in `results_summary/2026-12-03/` | Stages of `scripts/run_all.sh` that produce the data (GPU) |
+|---|---|---|
+| Figure 1 | `figures/h1_flip_by_margin`, from `h1.csv` | `core` |
+| Split-vote results (Section 5.2) | `h2.csv` | `core` |
+| Figure 2 | `figures/h3_size_consistency_agreement`, from `h3.csv` and `agreement_ceiling.csv` | `core` |
+| Table 1 | `paired.csv` | `core` |
+| Table 2, Figure A1, Table A1 | `h4.csv`, `h4_seeds.csv`, `figures/h4_agreement`; checkpoint steps in `../2026-11-30/manifest/training.csv` | `core`, `plain`, `augmented` |
+| Figure 3 | `figures/h4_edit_flips_mt_bench`, from `h4.csv` | `plain`, `augmented`, `mt_edits` |
+| Replay check (Section 6.4) | `replay.csv` | `core`, `replay` |
+| Table 3 | `manifest/compute.csv` | `core` |
+
+After the GPU stages, `PRICE=2.20 bash scripts/run_all.sh analysis` writes the tables and `judge_audit.manifest` writes the compute records, both on a CPU. Setup is in Quick start above; the full commands are in "Running the experiments" below. Judging and LoRA training need a GPU (we used one A100 with 40 GB); data preparation, analysis and figures do not.
+
 ## Data pipeline
 
 The full commands with pinned revisions and expected hashes are in [DATA.md](DATA.md#rebuilding-and-checking-the-files). In order:
